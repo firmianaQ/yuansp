@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 /// 猿视频全局语义扩展配色（通过 `Theme.of(context).extension<AppSemanticColors>()` 读取）。
