@@ -1,4 +1,4 @@
-import 'package:drift/drift.dart' hide isNotNull;
+import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -367,7 +367,7 @@ void main() {
     testWidgets('短视频页按 W 进入迷你分栏切选其他视频后再按 W 还原时同步显示新视频画布而非旧占位图', (
       tester,
     ) async {
-      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      drift.driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(db.close);
 
