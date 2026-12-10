@@ -15,6 +15,7 @@ import '../../../core/downloads/media_cache_actions.dart';
 import '../../../core/navigation/app_routes.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/settings/app_settings.dart';
+import '../../../core/window/desktop_window_service.dart';
 import '../../../shared/widgets/episode_flow_chips.dart';
 import '../../../shared/widgets/media_cover_image.dart';
 import '../widgets/dlna_cast_sheet.dart';
@@ -47,6 +48,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
   late final PageController _pageController;
   late final YspPlayerController _playerController;
   late final AppDatabase _db;
+  late final DesktopWindowService _windowService;
 
   late List<MediaItem> _items;
   late int _currentIndex;
@@ -55,6 +57,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
   final Map<String, int> _selectedEpIndex = {};
 
   bool _miniTopMode = false;
+  bool _isDesktopFullscreen = false;
   bool _loadingMore = false;
   bool _hasMore = true;
   bool _resolvingCurrent = false;
@@ -74,6 +77,9 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
   void initState() {
     super.initState();
     _db = ref.read(appDatabaseProvider);
+    _windowService = ref.read(desktopWindowServiceProvider);
+    _isDesktopFullscreen = _windowService.isFullScreen.value;
+    _windowService.isFullScreen.addListener(_onDesktopFullScreenChanged);
     _items = List<MediaItem>.from(widget.args.items);
     _currentIndex = _items.isEmpty
         ? 0
@@ -130,12 +136,46 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
 
   @override
   void dispose() {
+    _windowService.isFullScreen.removeListener(_onDesktopFullScreenChanged);
+    _windowService.exitFullScreenIfNeeded();
+    _windowService.resetTitle();
     _historyFlushTimer?.cancel();
     _saveCurrentProgressSilently();
     _playerController.removeListener(_onPlayerTick);
     _pageController.dispose();
     _playerController.dispose();
     super.dispose();
+  }
+
+  void _onDesktopFullScreenChanged() {
+    final next = _windowService.isFullScreen.value;
+    if (mounted && _isDesktopFullscreen != next) {
+      setState(() {
+        _isDesktopFullscreen = next;
+        if (next && _miniTopMode) {
+          _miniTopMode = false;
+        }
+      });
+    }
+  }
+
+  void _toggleDesktopFullscreen() {
+    if (!_windowService.isFullScreen.value && _miniTopMode) {
+      setState(() => _miniTopMode = false);
+    }
+    _windowService.toggleFullScreen();
+  }
+
+  void _exitDesktopFullscreen() {
+    _windowService.setFullScreen(false);
+  }
+
+  void _syncWindowTitle(MediaItem item, {String? episodeTitle}) {
+    final ep = episodeTitle?.trim();
+    final safeEp = (ep == null || ep.isEmpty || ep == '本地视频' || ep == '正片')
+        ? null
+        : ep;
+    _windowService.setPlayingTitle(item.title, episodeTitle: safeEp);
   }
 
   void _onPlayerTick() {
@@ -366,6 +406,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
       _currentIndex = index;
       _resolvingCurrent = true;
     });
+    _syncWindowTitle(item);
 
     if (index + 1 < _items.length) {
       _preResolveNext(_items[index + 1]);
@@ -458,6 +499,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
     int initialSeekMs = 0,
     bool isOfflineHit = false,
   }) async {
+    _syncWindowTitle(item, episodeTitle: episodeTitle);
     final settings = ref.read(appSettingsProvider).value ?? const AppSettings();
     final proxy = ref.read(mediaProxyProvider);
     final downloader = ref.read(downloadServiceProvider);
@@ -1298,32 +1340,40 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
 
     final currentItem = _currentItem!;
 
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final totalH = constraints.maxHeight;
-          final miniHeight = (totalH * 0.32).clamp(180.0, 320.0);
+    return PopScope(
+      canPop: !_isDesktopFullscreen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _isDesktopFullscreen) {
+          _exitDesktopFullscreen();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            final totalH = constraints.maxHeight;
+            final miniHeight = (totalH * 0.32).clamp(180.0, 320.0);
 
-          return Column(
-            children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 280),
-                curve: Curves.easeOutCubic,
-                height: _miniTopMode ? miniHeight : totalH,
-                width: double.infinity,
-                color: Colors.black,
-                child: _miniTopMode
-                    ? _buildMiniTopPlayer(currentItem)
-                    : _buildFullVerticalPager(),
-              ),
-              if (_miniTopMode)
-                Expanded(
-                  child: _buildMiniBottomGrid(currentItem),
+            return Column(
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 280),
+                  curve: Curves.easeOutCubic,
+                  height: _miniTopMode ? miniHeight : totalH,
+                  width: double.infinity,
+                  color: Colors.black,
+                  child: _miniTopMode
+                      ? _buildMiniTopPlayer(currentItem)
+                      : _buildFullVerticalPager(),
                 ),
-            ],
-          );
-        },
+                if (_miniTopMode)
+                  Expanded(
+                    child: _buildMiniBottomGrid(currentItem),
+                  ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -1354,9 +1404,16 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
                   YspPlayerSurface(
                     controller: _playerController,
                     title: item.title,
+                    isFullscreen: _isDesktopFullscreen,
                     immersiveOnly: true,
                     showBackButton: false,
                     showFullscreenButton: false,
+                    onToggleFullscreen: _windowService.isSupported
+                        ? _toggleDesktopFullscreen
+                        : null,
+                    onExitFullscreen: _windowService.isSupported
+                        ? _exitDesktopFullscreen
+                        : null,
                     onRequestRetry: () => _activateItem(index),
                   )
                 else
@@ -1431,7 +1488,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
           },
         ),
 
-        // 顶部极简透明返回与轻量化队列计数
+        // 顶部极简透明返回、队列计数与桌面端真全屏按钮
         SafeArea(
           bottom: false,
           child: Padding(
@@ -1439,12 +1496,14 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
             child: Row(
               children: [
                 IconButton(
-                  tooltip: '返回',
+                  tooltip: _isDesktopFullscreen ? '退出全屏' : '返回',
                   color: Colors.white,
                   style: IconButton.styleFrom(
                     backgroundColor: Colors.black.withValues(alpha: 0.35),
                   ),
-                  onPressed: () => Navigator.of(context).maybePop(),
+                  onPressed: _isDesktopFullscreen
+                      ? _exitDesktopFullscreen
+                      : () => Navigator.of(context).maybePop(),
                   icon: const Icon(Icons.arrow_back_rounded),
                 ),
                 if (_items.length > 1) ...[
@@ -1465,6 +1524,22 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
+                    ),
+                  ),
+                ],
+                if (_windowService.isSupported) ...[
+                  const Spacer(),
+                  IconButton(
+                    tooltip: _isDesktopFullscreen ? '退出全屏 (Esc / F)' : '全屏播放 (F / F11)',
+                    color: Colors.white,
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.black.withValues(alpha: 0.35),
+                    ),
+                    onPressed: _toggleDesktopFullscreen,
+                    icon: Icon(
+                      _isDesktopFullscreen
+                          ? Icons.fullscreen_exit_rounded
+                          : Icons.fullscreen_rounded,
                     ),
                   ),
                 ],
@@ -1829,9 +1904,16 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
           YspPlayerSurface(
             controller: _playerController,
             title: currentItem.title,
+            isFullscreen: _isDesktopFullscreen,
             showBackButton: true,
-            showFullscreenButton: false,
+            showFullscreenButton: _windowService.isSupported,
             onBack: () => setState(() => _miniTopMode = false),
+            onToggleFullscreen: _windowService.isSupported
+                ? _toggleDesktopFullscreen
+                : null,
+            onExitFullscreen: _windowService.isSupported
+                ? _exitDesktopFullscreen
+                : null,
             onRequestRetry: () => _activateItem(_currentIndex),
           ),
           Positioned(

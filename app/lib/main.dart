@@ -1,17 +1,16 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:window_manager/legacy.dart';
 import 'package:ysp_engine/ysp_engine.dart';
 import 'package:ysp_proxy/ysp_proxy.dart';
 
 import 'app/app.dart';
 import 'core/database/app_database.dart';
 import 'core/providers/app_providers.dart';
+import 'core/window/desktop_window_service.dart';
 
 /// 猿视频应用主入口：完成媒体内核、桌面窗口、本地代理网关与持久化存储初始化。
 ///
@@ -26,29 +25,9 @@ Future<void> main() async {
     // 若在受限测试环境下缺少原生库，播放器控制器内部会优雅降级
   }
 
-  // 桌面端（macOS / Windows / Linux）初始化窗口属性
-  if (!kIsWeb && (Platform.isMacOS || Platform.isWindows || Platform.isLinux)) {
-    try {
-      // ignore: deprecated_member_use
-      await windowManager.ensureInitialized();
-      // ignore: deprecated_member_use
-      const windowOptions = WindowOptions(
-        size: Size(1180, 760),
-        minimumSize: Size(800, 560),
-        center: true,
-        title: '猿视频 · YuanSP',
-      );
-      // ignore: deprecated_member_use
-      await windowManager.waitUntilReadyToShow(windowOptions, () async {
-        // ignore: deprecated_member_use
-        await windowManager.show();
-        // ignore: deprecated_member_use
-        await windowManager.focus();
-      });
-    } catch (_) {
-      // 忽略桌面窗口插件在特定环境中的异常
-    }
-  }
+  // 桌面端（macOS / Windows / Linux）初始化原生窗口服务与窗口几何记忆
+  final windowService = DesktopWindowService();
+  await windowService.initialize();
 
   // 初始化应用持久目录与本地媒体代理服务（用于加密封面与自定义流媒体本地透明解密）
   final runtimeDirs = await _prepareRuntimeDirs();
@@ -67,11 +46,14 @@ Future<void> main() async {
   try {
     final records = await database.getAllDownloadRecords();
     initialDownloads = records.map(downloadRecordToTask).toList();
-  } catch (_) {}
+  } catch (_) {
+    // 忽略首次建库或损坏记录读取异常
+  }
 
   runApp(
     ProviderScope(
       overrides: [
+        desktopWindowServiceProvider.overrideWithValue(windowService),
         appRuntimeDirsProvider.overrideWithValue(runtimeDirs),
         appDatabaseProvider.overrideWithValue(database),
         mediaProxyProvider.overrideWithValue(proxyServer),

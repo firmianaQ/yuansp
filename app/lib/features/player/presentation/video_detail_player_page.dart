@@ -17,6 +17,7 @@ import '../../../core/downloads/media_cache_actions.dart';
 import '../../../core/navigation/app_routes.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/settings/app_settings.dart';
+import '../../../core/window/desktop_window_service.dart';
 import '../../../shared/widgets/episode_flow_chips.dart';
 import '../../../shared/widgets/media_cover_image.dart';
 import '../widgets/dlna_cast_sheet.dart';
@@ -38,6 +39,7 @@ class VideoDetailPlayerPage extends ConsumerStatefulWidget {
 class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
   late final YspPlayerController _playerController;
   late final AppDatabase _db;
+  late final DesktopWindowService _windowService;
 
   bool _loading = true;
   String? _loadError;
@@ -51,6 +53,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
 
   Timer? _historySaveTimer;
   int _desktopPanelTab = 0; // 0: 选集换源, 1: 详情与推荐
+  bool _isDesktopFullscreen = false;
 
   String get _videoId =>
       _detail?.id.isNotEmpty == true
@@ -68,6 +71,10 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
   void initState() {
     super.initState();
     _db = ref.read(appDatabaseProvider);
+    _windowService = ref.read(desktopWindowServiceProvider);
+    _isDesktopFullscreen = _windowService.isFullScreen.value;
+    _windowService.isFullScreen.addListener(_onDesktopFullScreenChanged);
+    _syncWindowTitle();
     final settings = ref.read(appSettingsProvider).value ?? const AppSettings();
     _playerController = YspPlayerController(
       initialSettings: settings,
@@ -87,10 +94,35 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
 
   @override
   void dispose() {
+    _windowService.isFullScreen.removeListener(_onDesktopFullScreenChanged);
+    _windowService.exitFullScreenIfNeeded();
+    _windowService.resetTitle();
     _historySaveTimer?.cancel();
     _saveWatchHistory();
     _playerController.dispose();
     super.dispose();
+  }
+
+  void _onDesktopFullScreenChanged() {
+    final next = _windowService.isFullScreen.value;
+    if (mounted && _isDesktopFullscreen != next) {
+      setState(() => _isDesktopFullscreen = next);
+    }
+  }
+
+  void _toggleDesktopFullscreen() {
+    _windowService.toggleFullScreen();
+  }
+
+  void _exitDesktopFullscreen() {
+    _windowService.setFullScreen(false);
+  }
+
+  void _syncWindowTitle() {
+    _windowService.setPlayingTitle(
+      _videoTitle,
+      episodeTitle: _currentEpisode?.title,
+    );
   }
 
   Future<void> _loadInitialData() async {
@@ -214,6 +246,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
         _selectedEpisodeIndex = targetEpIdx;
         _loading = false;
       });
+      _syncWindowTitle();
 
       if (routes.isNotEmpty && routes[targetRouteIdx].episodes.isNotEmpty) {
         await _playEpisode(
@@ -270,6 +303,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
       _selectedEpisodeIndex = episodeIndex;
       _resolvingStream = true;
     });
+    _syncWindowTitle();
 
     try {
       final execService = ref.read(sourceExecutionServiceProvider);
@@ -590,12 +624,23 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isWide = MediaQuery.sizeOf(context).width >= 840;
+    final useWideTree = isWide || _isDesktopFullscreen;
 
-    return Scaffold(
-      backgroundColor: isWide ? theme.colorScheme.surface : null,
-      body: isWide
-          ? _buildWideCinemaLayout(theme)
-          : _buildMobilePortraitLayout(theme),
+    return PopScope(
+      canPop: !_isDesktopFullscreen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _isDesktopFullscreen) {
+          _exitDesktopFullscreen();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: _isDesktopFullscreen
+            ? Colors.black
+            : (isWide ? theme.colorScheme.surface : null),
+        body: useWideTree
+            ? _buildWideCinemaLayout(theme)
+            : _buildMobilePortraitLayout(theme),
+      ),
     );
   }
 
@@ -606,7 +651,12 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
           controller: _playerController,
           title: _videoTitle,
           subtitle: _currentEpisode?.title,
+          isFullscreen: _isDesktopFullscreen,
           showBackButton: showBackButton,
+          onToggleFullscreen:
+              _windowService.isSupported ? _toggleDesktopFullscreen : null,
+          onExitFullscreen:
+              _windowService.isSupported ? _exitDesktopFullscreen : null,
           hasNextEpisode: _hasNextEpisode,
           onNextEpisode: _playNextEpisode,
           onOpenEpisodeDrawer: _openAllEpisodesModal,
@@ -656,13 +706,17 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
     );
   }
 
-  /// 宽屏（>= 840dp）左 64% 影院大屏 + 右 36% 选集/详情双栏抽屉布局
+  /// 宽屏（>= 840dp）左 64% 影院大屏 + 右 36% 选集/详情双栏抽屉布局；桌面真全屏时原地铺满不断流
   Widget _buildWideCinemaLayout(ThemeData theme) {
     return SafeArea(
+      top: !_isDesktopFullscreen,
+      bottom: !_isDesktopFullscreen,
+      left: !_isDesktopFullscreen,
+      right: !_isDesktopFullscreen,
       child: Row(
         children: [
           Expanded(
-            flex: 64,
+            flex: _isDesktopFullscreen ? 100 : 64,
             child: Container(
               color: Colors.black,
               child: Column(
@@ -674,50 +728,51 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
               ),
             ),
           ),
-          Expanded(
-            flex: 36,
-            child: Container(
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surface,
-                border: Border(
-                  left: BorderSide(
-                    color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
-                  ),
-                ),
-              ),
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                    child: SegmentedButton<int>(
-                      segments: const [
-                        ButtonSegment(
-                          value: 0,
-                          icon: Icon(Icons.view_module_rounded, size: 18),
-                          label: Text('选集与换源'),
-                        ),
-                        ButtonSegment(
-                          value: 1,
-                          icon: Icon(Icons.info_outline_rounded, size: 18),
-                          label: Text('影片详情与推荐'),
-                        ),
-                      ],
-                      selected: {_desktopPanelTab},
-                      onSelectionChanged: (set) {
-                        setState(() => _desktopPanelTab = set.first);
-                      },
+          if (!_isDesktopFullscreen)
+            Expanded(
+              flex: 36,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surface,
+                  border: Border(
+                    left: BorderSide(
+                      color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
                     ),
                   ),
-                  const Divider(height: 1),
-                  Expanded(
-                    child: _desktopPanelTab == 0
-                        ? _buildWideEpisodesPanel(theme)
-                        : _buildDetailsBody(theme, isWide: true),
-                  ),
-                ],
+                ),
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                      child: SegmentedButton<int>(
+                        segments: const [
+                          ButtonSegment(
+                            value: 0,
+                            icon: Icon(Icons.view_module_rounded, size: 18),
+                            label: Text('选集与换源'),
+                          ),
+                          ButtonSegment(
+                            value: 1,
+                            icon: Icon(Icons.info_outline_rounded, size: 18),
+                            label: Text('影片详情与推荐'),
+                          ),
+                        ],
+                        selected: {_desktopPanelTab},
+                        onSelectionChanged: (set) {
+                          setState(() => _desktopPanelTab = set.first);
+                        },
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    Expanded(
+                      child: _desktopPanelTab == 0
+                          ? _buildWideEpisodesPanel(theme)
+                          : _buildDetailsBody(theme, isWide: true),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
         ],
       ),
     );

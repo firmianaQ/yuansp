@@ -13,6 +13,7 @@ import '../downloads/download_models.dart';
 import '../js/flutter_js_bridge.dart';
 import '../settings/app_settings.dart';
 import '../storage/device_storage_service.dart';
+import '../window/desktop_window_service.dart';
 
 /// 应用运行时持久化工作目录配置（在 main 启动时按平台支持目录注入覆盖）。
 class AppRuntimeDirs {
@@ -47,6 +48,13 @@ final appDatabaseProvider = Provider<AppDatabase>((ref) {
   final db = AppDatabase();
   ref.onDispose(db.close);
   return db;
+});
+
+/// 桌面端原生窗口控制服务（默认 Noop，确保测试与移动端零原生依赖；桌面端由 main 启动时覆盖注入）。
+final desktopWindowServiceProvider = Provider<DesktopWindowService>((ref) {
+  final service = DesktopWindowService.noop();
+  ref.onDispose(service.dispose);
+  return service;
 });
 
 /// 设备本地视频扫描与下载目录源配置文件扫描服务。

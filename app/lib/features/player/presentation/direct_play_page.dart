@@ -6,6 +6,7 @@ import 'package:ysp_protocol/ysp_protocol.dart';
 import '../../../core/navigation/app_routes.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/settings/app_settings.dart';
+import '../../../core/window/desktop_window_service.dart';
 import '../widgets/dlna_cast_sheet.dart';
 import '../widgets/ysp_player_surface.dart';
 
@@ -22,8 +23,10 @@ class DirectPlayPage extends ConsumerStatefulWidget {
 
 class _DirectPlayPageState extends ConsumerState<DirectPlayPage> {
   late final YspPlayerController _playerController;
+  late final DesktopWindowService _windowService;
   late PlayableStream _currentStream;
   late String _currentTitle;
+  bool _isDesktopFullscreen = false;
 
   final TextEditingController _urlController = TextEditingController();
   final TextEditingController _refererController = TextEditingController();
@@ -40,6 +43,11 @@ class _DirectPlayPageState extends ConsumerState<DirectPlayPage> {
     _uaController.text = _currentStream.headers['User-Agent'] ?? '';
     _selectedFormat = _currentStream.format;
 
+    _windowService = ref.read(desktopWindowServiceProvider);
+    _isDesktopFullscreen = _windowService.isFullScreen.value;
+    _windowService.isFullScreen.addListener(_onDesktopFullScreenChanged);
+    _windowService.setPlayingTitle(_currentTitle);
+
     final settings = ref.read(appSettingsProvider).value ?? const AppSettings();
     _playerController = YspPlayerController(initialSettings: settings);
 
@@ -52,11 +60,29 @@ class _DirectPlayPageState extends ConsumerState<DirectPlayPage> {
 
   @override
   void dispose() {
+    _windowService.isFullScreen.removeListener(_onDesktopFullScreenChanged);
+    _windowService.exitFullScreenIfNeeded();
+    _windowService.resetTitle();
     _urlController.dispose();
     _refererController.dispose();
     _uaController.dispose();
     _playerController.dispose();
     super.dispose();
+  }
+
+  void _onDesktopFullScreenChanged() {
+    final next = _windowService.isFullScreen.value;
+    if (mounted && _isDesktopFullscreen != next) {
+      setState(() => _isDesktopFullscreen = next);
+    }
+  }
+
+  void _toggleDesktopFullscreen() {
+    _windowService.toggleFullScreen();
+  }
+
+  void _exitDesktopFullscreen() {
+    _windowService.setFullScreen(false);
   }
 
   Future<void> _openCurrentStream() async {
@@ -95,6 +121,7 @@ class _DirectPlayPageState extends ConsumerState<DirectPlayPage> {
         headers: headers,
       );
     });
+    _windowService.setPlayingTitle(_currentTitle);
     _openCurrentStream();
   }
 
@@ -110,7 +137,12 @@ class _DirectPlayPageState extends ConsumerState<DirectPlayPage> {
         controller: _playerController,
         title: _currentTitle,
         subtitle: widget.args.subtitle ?? _currentStream.format.name.toUpperCase(),
+        isFullscreen: _isDesktopFullscreen,
         showBackButton: true,
+        onToggleFullscreen:
+            _windowService.isSupported ? _toggleDesktopFullscreen : null,
+        onExitFullscreen:
+            _windowService.isSupported ? _exitDesktopFullscreen : null,
         onRequestRetry: _openCurrentStream,
       ),
     );
@@ -266,47 +298,62 @@ class _DirectPlayPageState extends ConsumerState<DirectPlayPage> {
       ],
     );
 
-    if (isWide) {
-      return Scaffold(
-        body: SafeArea(
-          child: Row(
-            children: [
-              Expanded(flex: 64, child: playerArea),
-              Expanded(
-                flex: 36,
-                child: Container(
-                  decoration: BoxDecoration(
-                    border: Border(
-                      left: BorderSide(
-                        color: theme.colorScheme.outlineVariant
-                            .withValues(alpha: 0.4),
+    final body = (isWide || _isDesktopFullscreen)
+        ? SafeArea(
+            top: !_isDesktopFullscreen,
+            bottom: !_isDesktopFullscreen,
+            left: !_isDesktopFullscreen,
+            right: !_isDesktopFullscreen,
+            child: Row(
+              children: [
+                Expanded(
+                  flex: _isDesktopFullscreen ? 100 : 64,
+                  child: playerArea,
+                ),
+                if (!_isDesktopFullscreen)
+                  Expanded(
+                    flex: 36,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        border: Border(
+                          left: BorderSide(
+                            color: theme.colorScheme.outlineVariant
+                                .withValues(alpha: 0.4),
+                          ),
+                        ),
                       ),
+                      child: infoPanel,
                     ),
                   ),
-                  child: infoPanel,
+              ],
+            ),
+          )
+        : Column(
+            children: [
+              Container(
+                color: Colors.black,
+                child: SafeArea(
+                  bottom: false,
+                  child: AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: playerArea,
+                  ),
                 ),
               ),
+              Expanded(child: infoPanel),
             ],
-          ),
-        ),
-      );
-    }
+          );
 
-    return Scaffold(
-      body: Column(
-        children: [
-          Container(
-            color: Colors.black,
-            child: SafeArea(
-              bottom: false,
-              child: AspectRatio(
-                aspectRatio: 16 / 9,
-                child: playerArea,
-              ),
-            ),
-          ),
-          Expanded(child: infoPanel),
-        ],
+    return PopScope(
+      canPop: !_isDesktopFullscreen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _isDesktopFullscreen) {
+          _exitDesktopFullscreen();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: _isDesktopFullscreen ? Colors.black : null,
+        body: body,
       ),
     );
   }

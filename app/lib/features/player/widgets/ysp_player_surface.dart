@@ -1024,6 +1024,8 @@ class YspPlayerSurface extends ConsumerStatefulWidget {
     this.immersiveOnly = false,
     this.onImmersiveDoubleTap,
     this.onBack,
+    this.onToggleFullscreen,
+    this.onExitFullscreen,
     this.onNextEpisode,
     this.hasNextEpisode = false,
     this.onOpenEpisodeDrawer,
@@ -1056,6 +1058,12 @@ class YspPlayerSurface extends ConsumerStatefulWidget {
 
   /// 自定义返回逻辑（默认 pop 当前页或退出全屏）。
   final VoidCallback? onBack;
+
+  /// 自定义全屏切换回调（桌面端接入原生真全屏时由外层单实例托管，避免双挂载路由）。
+  final VoidCallback? onToggleFullscreen;
+
+  /// 自定义退出全屏回调（用于全屏态点击返回按钮或按 Esc 时退出桌面原生全屏）。
+  final VoidCallback? onExitFullscreen;
 
   /// 下一集切换回调。
   final VoidCallback? onNextEpisode;
@@ -1126,6 +1134,9 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerUpdated);
+    if (identical(widget.controller.onToast, _showToast)) {
+      widget.controller.onToast = null;
+    }
     _hideTimer?.cancel();
     _toastTimer?.cancel();
     _centerFeedbackTimer?.cancel();
@@ -1385,7 +1396,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
       _showToast(widget.controller.muted ? '已静音' : '已恢复音量');
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.keyF) {
+    if (key == LogicalKeyboardKey.keyF || key == LogicalKeyboardKey.f11) {
       _toggleFullscreen();
       return KeyEventResult.handled;
     }
@@ -1399,6 +1410,10 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
   // ==================== 全屏与弹窗控制 ====================
 
   Future<void> _toggleFullscreen() async {
+    if (widget.onToggleFullscreen != null) {
+      widget.onToggleFullscreen!();
+      return;
+    }
     if (widget.isFullscreen) {
       _exitFullscreen();
     } else {
@@ -1416,7 +1431,9 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
         await SystemChrome.setEnabledSystemUIMode(
           SystemUiMode.immersiveSticky,
         );
-      } catch (_) {}
+      } catch (_) {
+        // 忽略系统方向与沉浸栏切换异常
+      }
     }
 
     if (!mounted) return;
@@ -1445,6 +1462,10 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
       ),
     );
 
+    if (mounted) {
+      widget.controller.onToast = _showToast;
+    }
+
     if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
       try {
         await SystemChrome.setPreferredOrientations([
@@ -1454,12 +1475,16 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
           DeviceOrientation.landscapeRight,
         ]);
         await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      } catch (_) {}
+      } catch (_) {
+        // 忽略系统方向与沉浸栏恢复异常
+      }
     }
   }
 
   void _exitFullscreen() {
-    if (widget.onBack != null) {
+    if (widget.onExitFullscreen != null) {
+      widget.onExitFullscreen!();
+    } else if (widget.onBack != null) {
       widget.onBack!();
     } else {
       Navigator.of(context, rootNavigator: true).maybePop();
