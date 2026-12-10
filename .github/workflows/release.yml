@@ -98,7 +98,7 @@ jobs:
           path: |
             ~/Library/Caches/CocoaPods
             app/macos/Pods
-          key: macos-pods-${{ hashFiles('app/macos/Podfile', 'app/macos/Podfile.lock') }}
+          key: macos-pods-${{ hashFiles('app/macos/Podfile', 'app/macos/Podfile.lock', 'app/pubspec.lock') }}
           restore-keys: |
             macos-pods-
 
