@@ -301,11 +301,8 @@ class YspPlayerController extends ChangeNotifier {
   void _syncWakelock(bool active) {
     if (kIsWeb) return;
     try {
-      if (active) {
-        WakelockPlus.enable();
-      } else {
-        WakelockPlus.disable();
-      }
+      final future = active ? WakelockPlus.enable() : WakelockPlus.disable();
+      unawaited(future.catchError((Object _) {}));
     } catch (_) {
       // 忽略桌面或测试环境未实现常亮插件的异常
     }
@@ -1248,7 +1245,11 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
     _focusNode.dispose();
     if (_brightnessModified && !kIsWeb) {
       try {
-        ScreenBrightness.instance.resetApplicationScreenBrightness();
+        unawaited(
+          ScreenBrightness.instance
+              .resetApplicationScreenBrightness()
+              .catchError((Object _) {}),
+        );
       } catch (_) {
         // 忽略释放阶段的亮度重置异常
       }
@@ -2252,7 +2253,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
 
                     // 8. 手势 HUD（亮度 / 音量 / 进度预览 / 长按倍速）
                     if (_hudType != _GestureHudType.none)
-                      IgnorePointer(child: _buildGestureHud(ctrl)),
+                      _buildGestureHud(ctrl),
 
                     // 9. 轻提示 Toast 胶囊
                     if (_toastText != null)
@@ -2425,7 +2426,8 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
         top: widget.immersiveOnly ? 58 : 24,
         left: 0,
         right: 0,
-        child: Center(
+        child: IgnorePointer(
+          child: Center(
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
             decoration: BoxDecoration(
@@ -2454,6 +2456,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
             ),
           ),
         ),
+        ),
       );
     }
 
@@ -2461,7 +2464,8 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
       final diffSec =
           (_seekPreviewPos.inSeconds - _seekStartPos.inSeconds);
       final diffText = diffSec >= 0 ? '+${diffSec}s' : '${diffSec}s';
-      return Center(
+      return IgnorePointer(
+        child: Center(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           decoration: BoxDecoration(
@@ -2491,11 +2495,13 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
             ],
           ),
         ),
+        ),
       );
     }
 
     final isBrightness = _hudType == _GestureHudType.brightness;
-    return Center(
+    return IgnorePointer(
+      child: Center(
       child: Container(
         width: 170,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -2532,6 +2538,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
             ),
           ],
         ),
+      ),
       ),
     );
   }
