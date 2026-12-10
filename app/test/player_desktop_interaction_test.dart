@@ -416,17 +416,20 @@ void main() {
         '本地视频一',
       );
 
-      // 按 W 进入迷你分栏
+      // 按 W 进入迷你分栏（先 pump 一帧启动 AnimatedContainer 动画，再推进 350ms 完成收缩让底部网格展开）
       await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.text('展开沉浸流'), findsOneWidget);
 
       // 在底部网格选择第 3 条视频
       await tester.tap(find.text('本地视频三').last);
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 150));
 
       // 再次按 W 还原沉浸流，应直接定位到第 3 条视频并挂载 YspPlayerSurface（而非第 1 条的占位封面）
       await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
 
       expect(find.text('展开沉浸流'), findsNothing);
