@@ -1,4 +1,4 @@
-# ??????????????????????????????Web ??? Flutter ???
+# 持续集成工作流：校验协议包、代理网关、执行引擎、源仓库索引、Web 前端与 Flutter 主应用
 name: CI
 
 on:
@@ -8,15 +8,15 @@ on:
     branches: [ main ]
 
 jobs:
-  # ??? Dart ?????????????
+  # 校验纯 Dart 核心包（协议、代理、引擎）
   dart-packages:
-    name: ?? Dart ???
+    name: 校验 Dart 核心包
     runs-on: ubuntu-latest
     steps:
-      - name: ????
+      - name: 检出代码
         uses: actions/checkout@v7
 
-      - name: ?? Dart ? Flutter ??
+      - name: 安装 Dart 与 Flutter 环境
         id: flutter
         uses: subosito/flutter-action@v2
         with:
@@ -24,85 +24,92 @@ jobs:
           cache: true
           pub-cache: false
 
-      - name: ?? Dart ?????
-        uses: actions/cache@v6
+      - name: 恢复 Dart 核心包依赖缓存
+        id: pub-cache
+        uses: actions/cache/restore@v6
         with:
           path: ${{ steps.flutter.outputs.PUB-CACHE-PATH }}
           key: linux-pub-packages-${{ steps.flutter.outputs.VERSION }}-${{ hashFiles('packages/*/pubspec.yaml', 'packages/*/pubspec.lock') }}
           restore-keys: |
             linux-pub-packages-${{ steps.flutter.outputs.VERSION }}-
             linux-pub-packages-
-          save-always: true
 
-      - name: ?? ysp_protocol
+      - name: 验证 ysp_protocol
         working-directory: packages/ysp_protocol
         run: |
           dart pub get
           dart analyze
           dart test
 
-      - name: ?? ysp_proxy
+      - name: 验证 ysp_proxy
         working-directory: packages/ysp_proxy
         run: |
           dart pub get
           dart analyze
           dart test
 
-      - name: ?? ysp_engine
+      - name: 验证 ysp_engine
         working-directory: packages/ysp_engine
         run: |
           dart pub get
           dart analyze
           dart test
 
-  # ????? Schema ????????
+      - name: 保存 Dart 核心包依赖缓存
+        if: always() && !cancelled() && steps.pub-cache.outcome == 'success' && steps.pub-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ steps.flutter.outputs.PUB-CACHE-PATH }}
+          key: ${{ steps.pub-cache.outputs.cache-primary-key }}
+
+  # 校验源仓库 Schema 与哈希索引一致性
   sources-registry:
-    name: ?????????
+    name: 校验源仓库与示例源
     runs-on: ubuntu-latest
     steps:
-      - name: ????
+      - name: 检出代码
         uses: actions/checkout@v7
 
-      - name: ?? Node.js
+      - name: 安装 Node.js
         uses: actions/setup-node@v7
         with:
           node-version: '24'
 
-      - name: ?????????
+      - name: 运行索引一致性检查
         working-directory: sources
         run: node tools/build_registry.mjs --check
 
-  # ???? Web ??
+  # 构建静态 Web 前端
   web-build:
-    name: ?? Web ?????
+    name: 构建 Web 源工坊前端
     runs-on: ubuntu-latest
     steps:
-      - name: ????
+      - name: 检出代码
         uses: actions/checkout@v7
 
-      - name: ?? Node.js
+      - name: 安装 Node.js
         uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - name: ???????
+      - name: 安装依赖并构建
         working-directory: web
         run: |
           npm ci || npm install
           npm run build
 
-  # ????? Flutter ???
+  # 分析并测试 Flutter 主应用
   flutter-app:
-    name: ?? Flutter ???
+    name: 校验 Flutter 主应用
     needs: [ dart-packages, sources-registry ]
     runs-on: ubuntu-latest
     steps:
-      - name: ????
+      - name: 检出代码
         uses: actions/checkout@v7
 
-      - name: ?? Flutter ??
+      - name: 安装 Flutter 环境
         id: flutter
         uses: subosito/flutter-action@v2
         with:
@@ -110,19 +117,26 @@ jobs:
           cache: true
           pub-cache: false
 
-      - name: ?? Flutter ?????
-        uses: actions/cache@v6
+      - name: 恢复 Flutter 主应用依赖缓存
+        id: pub-cache
+        uses: actions/cache/restore@v6
         with:
           path: ${{ steps.flutter.outputs.PUB-CACHE-PATH }}
           key: linux-pub-app-${{ steps.flutter.outputs.VERSION }}-${{ hashFiles('app/pubspec.yaml', 'app/pubspec.lock', 'packages/*/pubspec.yaml') }}
           restore-keys: |
             linux-pub-app-${{ steps.flutter.outputs.VERSION }}-
             linux-pub-app-
-          save-always: true
 
-      - name: ????????????
+      - name: 获取依赖并静态分析与单测
         working-directory: app
         run: |
           flutter pub get
           flutter analyze
           flutter test
+
+      - name: 保存 Flutter 主应用依赖缓存
+        if: always() && !cancelled() && steps.pub-cache.outcome == 'success' && steps.pub-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ steps.flutter.outputs.PUB-CACHE-PATH }}
+          key: ${{ steps.pub-cache.outputs.cache-primary-key }}

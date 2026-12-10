@@ -39,15 +39,15 @@ jobs:
           cache: true
           pub-cache: false
 
-      - name: Cache Pub dependencies
-        uses: actions/cache@v6
+      - name: Restore Pub dependencies
+        id: pub-cache
+        uses: actions/cache/restore@v6
         with:
           path: ${{ steps.flutter.outputs.PUB-CACHE-PATH }}
           key: windows-pub-${{ steps.flutter.outputs.VERSION }}-${{ hashFiles('app/pubspec.yaml', 'app/pubspec.lock', 'packages/*/pubspec.yaml') }}
           restore-keys: |
             windows-pub-${{ steps.flutter.outputs.VERSION }}-
             windows-pub-
-          save-always: true
 
       - name: Cache Windows CMake build
         uses: actions/cache@v6
@@ -90,3 +90,10 @@ jobs:
             app/yuansp-windows-x64-*.zip
             app/SHA256SUMS.txt
           retention-days: 14
+
+      - name: Save Pub dependencies
+        if: always() && !cancelled() && steps.pub-cache.outcome == 'success' && steps.pub-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ steps.flutter.outputs.PUB-CACHE-PATH }}
+          key: ${{ steps.pub-cache.outputs.cache-primary-key }}

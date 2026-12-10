@@ -1,4 +1,4 @@
-# ??????????????? GitHub Pages
+# 静态前端与源仓库索引自动部署到 GitHub Pages
 name: Deploy Pages
 
 on:
@@ -21,24 +21,24 @@ concurrency:
 
 jobs:
   build:
-    name: ????????????
+    name: 构建静态站点与源商店索引
     runs-on: ubuntu-latest
     steps:
-      - name: ????
+      - name: 检出代码
         uses: actions/checkout@v7
 
-      - name: ?? Node.js
+      - name: 安装 Node.js
         uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - name: ????????????
+      - name: 校验源仓库并生成最新索引
         working-directory: sources
         run: node tools/build_registry.mjs
 
-      - name: ?? Web ????????????
+      - name: 构建 Web 前端并同步源仓库静态文件
         working-directory: web
         run: |
           npm ci || npm install
@@ -46,19 +46,19 @@ jobs:
           mkdir -p dist/sources
           cp -r ../sources/registry ../sources/demos ../sources/schema dist/sources/
 
-      - name: ?? Pages ???
+      - name: 上传 Pages 构建包
         uses: actions/upload-pages-artifact@v5
         with:
           path: web/dist
 
   deploy:
-    name: ??? GitHub Pages
+    name: 部署到 GitHub Pages
     needs: build
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: ????
+      - name: 执行部署
         id: deployment
         uses: actions/deploy-pages@v5
