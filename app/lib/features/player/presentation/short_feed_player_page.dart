@@ -170,6 +170,45 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
     _windowService.setFullScreen(false);
   }
 
+  void _toggleMiniTopMode() {
+    if (_isDesktopFullscreen) {
+      _windowService.setFullScreen(false);
+    }
+    setState(() => _miniTopMode = !_miniTopMode);
+  }
+
+  bool get _hasPreviousItem => _currentIndex > 0;
+
+  bool get _hasNextItem => _currentIndex + 1 < _items.length;
+
+  void _goToPreviousItem() {
+    if (!_hasPreviousItem) return;
+    final target = _currentIndex - 1;
+    if (_pageController.hasClients) {
+      _pageController.animateToPage(
+        target,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    } else {
+      _activateItem(target);
+    }
+  }
+
+  void _goToNextItem() {
+    if (!_hasNextItem) return;
+    final target = _currentIndex + 1;
+    if (_pageController.hasClients) {
+      _pageController.animateToPage(
+        target,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    } else {
+      _activateItem(target);
+    }
+  }
+
   void _syncWindowTitle(MediaItem item, {String? episodeTitle}) {
     final ep = episodeTitle?.trim();
     final safeEp = (ep == null || ep.isEmpty || ep == '本地视频' || ep == '正片')
@@ -1414,6 +1453,12 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
                     onExitFullscreen: _windowService.isSupported
                         ? _exitDesktopFullscreen
                         : null,
+                    onPreviousFeedItem:
+                        _items.length > 1 ? _goToPreviousItem : null,
+                    onNextFeedItem:
+                        _items.length > 1 ? _goToNextItem : null,
+                    onToggleTheaterMode: _toggleMiniTopMode,
+                    wheelControlsFeed: _items.length > 1,
                     onRequestRetry: () => _activateItem(index),
                   )
                 else
@@ -1547,6 +1592,40 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
             ),
           ),
         ),
+
+        // 桌面端多条队列时的右侧快捷上一条/下一条悬浮按钮
+        if (_windowService.isSupported && _items.length > 1)
+          Positioned(
+            right: 14,
+            top: 0,
+            bottom: 0,
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: '上一条 (↑ / PageUp / 滚轮上)',
+                    color: _hasPreviousItem ? Colors.white : Colors.white38,
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.black.withValues(alpha: 0.38),
+                    ),
+                    onPressed: _hasPreviousItem ? _goToPreviousItem : null,
+                    icon: const Icon(Icons.keyboard_arrow_up_rounded),
+                  ),
+                  const SizedBox(height: 10),
+                  IconButton(
+                    tooltip: '下一条 (↓ / PageDown / 滚轮下)',
+                    color: _hasNextItem ? Colors.white : Colors.white38,
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.black.withValues(alpha: 0.38),
+                    ),
+                    onPressed: _hasNextItem ? _goToNextItem : null,
+                    icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                  ),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -1914,6 +1993,9 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
             onExitFullscreen: _windowService.isSupported
                 ? _exitDesktopFullscreen
                 : null,
+            onPreviousFeedItem: _items.length > 1 ? _goToPreviousItem : null,
+            onNextFeedItem: _items.length > 1 ? _goToNextItem : null,
+            onToggleTheaterMode: _toggleMiniTopMode,
             onRequestRetry: () => _activateItem(_currentIndex),
           ),
           Positioned(

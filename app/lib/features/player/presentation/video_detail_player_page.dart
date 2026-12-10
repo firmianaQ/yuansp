@@ -54,6 +54,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
   Timer? _historySaveTimer;
   int _desktopPanelTab = 0; // 0: 选集换源, 1: 详情与推荐
   bool _isDesktopFullscreen = false;
+  bool _isTheaterMode = false;
 
   String get _videoId =>
       _detail?.id.isNotEmpty == true
@@ -116,6 +117,14 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
 
   void _exitDesktopFullscreen() {
     _windowService.setFullScreen(false);
+  }
+
+  void _toggleTheaterMode() {
+    if (_isDesktopFullscreen) return;
+    setState(() => _isTheaterMode = !_isTheaterMode);
+    _playerController.onToast?.call(
+      _isTheaterMode ? '已进入剧场模式 (W 还原)' : '已退出剧场模式',
+    );
   }
 
   void _syncWindowTitle() {
@@ -272,10 +281,23 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
         _selectedEpisodeIndex.clamp(0, route.episodes.length - 1)];
   }
 
+  bool get _hasPreviousEpisode {
+    if (_routes.isEmpty) return false;
+    return _selectedEpisodeIndex > 0;
+  }
+
   bool get _hasNextEpisode {
     if (_routes.isEmpty) return false;
     final eps = _routes[_selectedRouteIndex].episodes;
     return _selectedEpisodeIndex + 1 < eps.length;
+  }
+
+  void _playPreviousEpisode() {
+    if (!_hasPreviousEpisode) return;
+    _playEpisode(
+      routeIndex: _selectedRouteIndex,
+      episodeIndex: _selectedEpisodeIndex - 1,
+    );
   }
 
   void _playNextEpisode() {
@@ -657,8 +679,10 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
               _windowService.isSupported ? _toggleDesktopFullscreen : null,
           onExitFullscreen:
               _windowService.isSupported ? _exitDesktopFullscreen : null,
+          onPreviousEpisode: _hasPreviousEpisode ? _playPreviousEpisode : null,
           hasNextEpisode: _hasNextEpisode,
           onNextEpisode: _playNextEpisode,
+          onToggleTheaterMode: _toggleTheaterMode,
           onOpenEpisodeDrawer: _openAllEpisodesModal,
           onRequestRetry: () => _playEpisode(
             routeIndex: _selectedRouteIndex,
@@ -706,8 +730,9 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
     );
   }
 
-  /// 宽屏（>= 840dp）左 64% 影院大屏 + 右 36% 选集/详情双栏抽屉布局；桌面真全屏时原地铺满不断流
+  /// 宽屏（>= 840dp）左 64% 影院大屏 + 右 36% 选集/详情双栏抽屉布局；桌面真全屏或剧场模式时原地铺满不断流
   Widget _buildWideCinemaLayout(ThemeData theme) {
+    final hideSidePanel = _isDesktopFullscreen || _isTheaterMode;
     return SafeArea(
       top: !_isDesktopFullscreen,
       bottom: !_isDesktopFullscreen,
@@ -716,7 +741,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
       child: Row(
         children: [
           Expanded(
-            flex: _isDesktopFullscreen ? 100 : 64,
+            flex: hideSidePanel ? 100 : 64,
             child: Container(
               color: Colors.black,
               child: Column(
@@ -728,7 +753,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
               ),
             ),
           ),
-          if (!_isDesktopFullscreen)
+          if (!hideSidePanel)
             Expanded(
               flex: 36,
               child: Container(

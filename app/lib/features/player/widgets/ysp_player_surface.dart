@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,6 +19,7 @@ import 'package:ysp_proxy/ysp_proxy.dart';
 
 import '../../../core/providers/app_providers.dart';
 import '../../../core/settings/app_settings.dart';
+import '../../../core/window/desktop_window_service.dart';
 import 'danmaku_overlay.dart';
 import 'dlna_cast_sheet.dart';
 import 'player_settings_sheet.dart';
@@ -982,6 +984,21 @@ class YspPlayerController extends ChangeNotifier {
     });
   }
 
+  /// 仅用于单元测试注入播放进度、总时长与播放态（不依赖原生 libmpv）。
+  @visibleForTesting
+  void debugSeedPlaybackState({
+    Duration? position,
+    Duration? duration,
+    bool? playing,
+    bool clearError = true,
+  }) {
+    if (position != null) _position = position;
+    if (duration != null) _duration = duration;
+    if (playing != null) _playing = playing;
+    if (clearError) _errorMessage = null;
+    _safeNotify();
+  }
+
   void _safeNotify() {
     if (!_disposed) {
       notifyListeners();
@@ -1026,8 +1043,14 @@ class YspPlayerSurface extends ConsumerStatefulWidget {
     this.onBack,
     this.onToggleFullscreen,
     this.onExitFullscreen,
+    this.onPreviousEpisode,
     this.onNextEpisode,
     this.hasNextEpisode = false,
+    this.onPreviousFeedItem,
+    this.onNextFeedItem,
+    this.onToggleTheaterMode,
+    this.onToggleAlwaysOnTop,
+    this.wheelControlsFeed = false,
     this.onOpenEpisodeDrawer,
     this.onRequestRetry,
   });
@@ -1065,11 +1088,29 @@ class YspPlayerSurface extends ConsumerStatefulWidget {
   /// 自定义退出全屏回调（用于全屏态点击返回按钮或按 Esc 时退出桌面原生全屏）。
   final VoidCallback? onExitFullscreen;
 
+  /// 上一集切换回调（供桌面端快捷键 `[` / `PageUp` 使用）。
+  final VoidCallback? onPreviousEpisode;
+
   /// 下一集切换回调。
   final VoidCallback? onNextEpisode;
 
   /// 是否存在下一集。
   final bool hasNextEpisode;
+
+  /// 短视频流切换上一条回调（供桌面端 `↑` / `PageUp` / 滚轮上滚使用）。
+  final VoidCallback? onPreviousFeedItem;
+
+  /// 短视频流切换下一条回调（供桌面端 `↓` / `PageDown` / 滚轮下滚使用）。
+  final VoidCallback? onNextFeedItem;
+
+  /// 剧场模式 / 迷你列表分栏切换回调（供桌面端 `W` 键使用）。
+  final VoidCallback? onToggleTheaterMode;
+
+  /// 窗口置顶自定义回调（默认直接调用 desktopWindowServiceProvider）。
+  final VoidCallback? onToggleAlwaysOnTop;
+
+  /// 滚轮是否用于防抖切换短视频流（false 时滚轮调节播放器音量）。
+  final bool wheelControlsFeed;
 
   /// 全屏时可选呼出选集列表回调。
   final VoidCallback? onOpenEpisodeDrawer;
@@ -1088,7 +1129,20 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
   bool _locked = false;
   Timer? _hideTimer;
   Timer? _toastTimer;
+  Timer? _hudAutoHideTimer;
+  Timer? _cursorHideTimer;
   String? _toastText;
+
+  // 桌面端悬停与光标状态
+  int _controlHoverCount = 0;
+  bool _immersivePointerActive = true;
+  PointerDeviceKind _lastPointerKind = PointerDeviceKind.touch;
+  Timer? _wheelFeedCooldownTimer;
+
+  // 键盘右方向键长按临时倍速状态
+  Timer? _rightKeyHoldTimer;
+  bool _rightKeyPressed = false;
+  bool _rightKeyTriggeredLongPress = false;
 
   // 手势状态字段
   _GestureHudType _hudType = _GestureHudType.none;
@@ -1101,7 +1155,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
   double _simulatedBrightnessMask = 0.0; // 桌面无硬件亮度调节时的视觉降级遮罩
   bool _brightnessModified = false;
 
-  // 长按倍速状态
+  // 长按倍速状态（触摸/鼠标长按与右方向键长按共用）
   bool _isLongPressSpeeding = false;
   double _rateBeforeLongPress = 1.0;
 
@@ -1113,12 +1167,40 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
   bool _isDraggingSlider = false;
   double _draggingSliderMs = 0.0;
 
+  bool get _isDesktop => DesktopWindowService.isDesktopPlatform;
+
+  bool get _isHoveringControls => _controlHoverCount > 0;
+
+  bool get _isMouseLikePointer =>
+      _lastPointerKind == PointerDeviceKind.mouse ||
+      _lastPointerKind == PointerDeviceKind.trackpad;
+
+  bool get _shouldHideCursor {
+    if (!_isDesktop || !widget.isFullscreen) return false;
+    if (!widget.controller.playing || _isDraggingSlider) return false;
+    if (_hudType != _GestureHudType.none) return false;
+    return widget.immersiveOnly
+        ? !_immersivePointerActive
+        : !_controlsVisible;
+  }
+
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_onControllerUpdated);
     widget.controller.onToast = _showToast;
+    HardwareKeyboard.instance.addHandler(_onHardwareKeyEvent);
     _restartHideTimer();
+    if (_isDesktop || widget.isFullscreen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_isEditableTextFocused()) {
+          _focusNode.requestFocus();
+        }
+      });
+    }
+    if (widget.immersiveOnly && widget.isFullscreen) {
+      _restartImmersiveCursorTimer();
+    }
   }
 
   @override
@@ -1129,30 +1211,61 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
       widget.controller.addListener(_onControllerUpdated);
       widget.controller.onToast = _showToast;
     }
+    if (oldWidget.isFullscreen != widget.isFullscreen) {
+      if (widget.isFullscreen) {
+        if (widget.immersiveOnly) {
+          _restartImmersiveCursorTimer();
+        } else {
+          _restartHideTimer();
+        }
+      } else {
+        _cursorHideTimer?.cancel();
+    _wheelFeedCooldownTimer?.cancel();
+        if (!_immersivePointerActive) {
+          _immersivePointerActive = true;
+        }
+      }
+    }
   }
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onHardwareKeyEvent);
+    _rightKeyHoldTimer?.cancel();
+    if (_isLongPressSpeeding) {
+      _isLongPressSpeeding = false;
+      widget.controller.setRate(_rateBeforeLongPress);
+    }
     widget.controller.removeListener(_onControllerUpdated);
     if (identical(widget.controller.onToast, _showToast)) {
       widget.controller.onToast = null;
     }
     _hideTimer?.cancel();
     _toastTimer?.cancel();
+    _hudAutoHideTimer?.cancel();
+    _cursorHideTimer?.cancel();
     _centerFeedbackTimer?.cancel();
     _focusNode.dispose();
     if (_brightnessModified && !kIsWeb) {
       try {
         ScreenBrightness.instance.resetApplicationScreenBrightness();
-      } catch (_) {}
+      } catch (_) {
+        // 忽略释放阶段的亮度重置异常
+      }
     }
     super.dispose();
   }
 
   void _onControllerUpdated() {
-    if (mounted) {
-      setState(() {});
+    if (!mounted) return;
+    if (widget.controller.playing &&
+        _controlsVisible &&
+        !_isHoveringControls &&
+        !_isDraggingSlider &&
+        (_hideTimer == null || !_hideTimer!.isActive)) {
+      _restartHideTimer();
     }
+    setState(() {});
   }
 
   void _showToast(String message) {
@@ -1176,18 +1289,67 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
     });
   }
 
-  void _restartHideTimer() {
-    _hideTimer?.cancel();
-    if (!_controlsVisible) return;
-    _hideTimer = Timer(const Duration(milliseconds: 3500), () {
-      if (mounted && widget.controller.playing && !_isDraggingSlider) {
-        setState(() => _controlsVisible = false);
+  void _showTransientVolumeHud(double normalizedVolume) {
+    _hudAutoHideTimer?.cancel();
+    setState(() {
+      _hudType = _GestureHudType.volume;
+      _hudValue = normalizedVolume.clamp(0.0, 1.0);
+    });
+    _hudAutoHideTimer = Timer(const Duration(milliseconds: 1100), () {
+      if (mounted && _hudType == _GestureHudType.volume) {
+        setState(() => _hudType = _GestureHudType.none);
       }
     });
   }
 
+  void _restartHideTimer({Duration delay = const Duration(milliseconds: 3500)}) {
+    _hideTimer?.cancel();
+    if (!_controlsVisible || _isHoveringControls || _isDraggingSlider) return;
+    _hideTimer = Timer(delay, () {
+      if (mounted &&
+          widget.controller.playing &&
+          !_isDraggingSlider &&
+          !_isHoveringControls) {
+        setState(() {
+          _controlsVisible = false;
+          _controlHoverCount = 0;
+        });
+      }
+    });
+  }
+
+  void _restartImmersiveCursorTimer() {
+    _cursorHideTimer?.cancel();
+    if (!_isDesktop || !widget.immersiveOnly || !widget.isFullscreen) return;
+    _cursorHideTimer = Timer(const Duration(milliseconds: 3000), () {
+      if (mounted &&
+          widget.isFullscreen &&
+          widget.controller.playing &&
+          _hudType == _GestureHudType.none) {
+        setState(() => _immersivePointerActive = false);
+      }
+    });
+  }
+
+  void _setHoveringControls(bool hovering) {
+    if (hovering) {
+      _controlHoverCount++;
+      _hideTimer?.cancel();
+    } else {
+      _controlHoverCount = (_controlHoverCount - 1).clamp(0, 99);
+      if (_controlHoverCount == 0 && _controlsVisible) {
+        _restartHideTimer();
+      }
+    }
+  }
+
   void _toggleControls() {
-    setState(() => _controlsVisible = !_controlsVisible);
+    setState(() {
+      _controlsVisible = !_controlsVisible;
+      if (!_controlsVisible) {
+        _controlHoverCount = 0;
+      }
+    });
     if (_controlsVisible) {
       _restartHideTimer();
     }
@@ -1205,21 +1367,33 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
     _restartHideTimer();
   }
 
-  // ==================== 手势交互逻辑 ====================
+  void _adjustVolumeByDelta(double delta) {
+    final next = (widget.controller.playerVolume + delta).clamp(0.0, 100.0);
+    widget.controller.setVolume(next);
+    _showTransientVolumeHud(next / 100.0);
+  }
 
-  void _onLongPressStart(LongPressStartDetails details) {
-    if (_locked) return;
+  Future<void> _toggleMuteWithFeedback() async {
+    await widget.controller.toggleMute();
+    final muted = widget.controller.muted;
+    _showTransientVolumeHud(muted ? 0.0 : widget.controller.playerVolume / 100.0);
+    _showToast(muted ? '已静音' : '已恢复音量 ${widget.controller.playerVolume.round()}%');
+  }
+
+  void _startTempSpeedup() {
+    if (_locked || _isLongPressSpeeding) return;
     final settings = ref.read(appSettingsProvider).value ?? const AppSettings();
     _rateBeforeLongPress = widget.controller.rate;
     _isLongPressSpeeding = true;
     widget.controller.setRate(settings.longPressSpeed);
+    _hudAutoHideTimer?.cancel();
     setState(() {
       _hudType = _GestureHudType.speed;
       _hudValue = settings.longPressSpeed;
     });
   }
 
-  void _onLongPressEnd() {
+  void _stopTempSpeedup() {
     if (!_isLongPressSpeeding) return;
     _isLongPressSpeeding = false;
     widget.controller.setRate(_rateBeforeLongPress);
@@ -1230,11 +1404,25 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
     });
   }
 
+  // ==================== 手势交互逻辑 ====================
+
+  void _onLongPressStart(LongPressStartDetails details) {
+    _startTempSpeedup();
+  }
+
+  void _onLongPressEnd() {
+    _stopTempSpeedup();
+  }
+
   Future<void> _onVerticalDragStart(
     DragStartDetails details,
     double boxWidth,
   ) async {
     if (_locked || widget.immersiveOnly) return;
+    final kind = details.kind ?? _lastPointerKind;
+    if (kind == PointerDeviceKind.mouse || kind == PointerDeviceKind.trackpad) {
+      return;
+    }
     final isLeft = details.localPosition.dx < boxWidth * 0.5;
     if (isLeft) {
       double currentB = 0.6;
@@ -1324,6 +1512,10 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
 
   void _onHorizontalDragStart(DragStartDetails details) {
     if (_locked || widget.immersiveOnly) return;
+    final kind = details.kind ?? _lastPointerKind;
+    if (kind == PointerDeviceKind.mouse || kind == PointerDeviceKind.trackpad) {
+      return;
+    }
     final settings = ref.read(appSettingsProvider).value ?? const AppSettings();
     if (!widget.isFullscreen && !settings.enablePortraitSwipeSeek) return;
     if (widget.controller.duration <= Duration.zero) return;
@@ -1355,56 +1547,314 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
     _restartHideTimer();
   }
 
-  // ==================== 桌面键盘快捷键 ====================
+  // ==================== 桌面键盘与滚轮快捷键 ====================
 
-  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+  bool _isEditableTextFocused() {
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    if (focusContext == null) return false;
+    if (focusContext.widget is EditableText) return true;
+    return focusContext.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  bool _isCurrentRouteActive() {
+    final route = ModalRoute.of(context);
+    return route == null || route.isCurrent;
+  }
+
+  int? _digitIndexFromKey(LogicalKeyboardKey key) {
+    if (key == LogicalKeyboardKey.digit0 || key == LogicalKeyboardKey.numpad0) {
+      return 0;
+    }
+    if (key == LogicalKeyboardKey.digit1 || key == LogicalKeyboardKey.numpad1) {
+      return 1;
+    }
+    if (key == LogicalKeyboardKey.digit2 || key == LogicalKeyboardKey.numpad2) {
+      return 2;
+    }
+    if (key == LogicalKeyboardKey.digit3 || key == LogicalKeyboardKey.numpad3) {
+      return 3;
+    }
+    if (key == LogicalKeyboardKey.digit4 || key == LogicalKeyboardKey.numpad4) {
+      return 4;
+    }
+    if (key == LogicalKeyboardKey.digit5 || key == LogicalKeyboardKey.numpad5) {
+      return 5;
+    }
+    if (key == LogicalKeyboardKey.digit6 || key == LogicalKeyboardKey.numpad6) {
+      return 6;
+    }
+    if (key == LogicalKeyboardKey.digit7 || key == LogicalKeyboardKey.numpad7) {
+      return 7;
+    }
+    if (key == LogicalKeyboardKey.digit8 || key == LogicalKeyboardKey.numpad8) {
+      return 8;
+    }
+    if (key == LogicalKeyboardKey.digit9 || key == LogicalKeyboardKey.numpad9) {
+      return 9;
+    }
+    return null;
+  }
+
+  void _stepPlaybackRate(double delta) {
+    final current = widget.controller.rate;
+    final stepped = (((current + delta) * 100).round() / 100.0).clamp(0.25, 3.0);
+    widget.controller.setRate(stepped);
+    final label = stepped == stepped.roundToDouble()
+        ? stepped.toStringAsFixed(1)
+        : stepped.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), '');
+    _showToast('倍速 ${label}x');
+  }
+
+  void _seekRelativeSeconds(int seconds) {
+    final target = widget.controller.position + Duration(seconds: seconds);
+    widget.controller.seek(target);
+    _showToast(seconds >= 0 ? '快进 $seconds 秒' : '快退 ${-seconds} 秒');
+  }
+
+  void _handlePointerScroll(PointerScrollEvent event) {
+    if (_locked) return;
+    final dy = event.scrollDelta.dy;
+    if (dy == 0) return;
+
+    if (widget.wheelControlsFeed &&
+        (widget.onNextFeedItem != null || widget.onPreviousFeedItem != null)) {
+      if (HardwareKeyboard.instance.isControlPressed) {
+        _adjustVolumeByDelta(dy < 0 ? 5.0 : -5.0);
+        return;
+      }
+      if (_wheelFeedCooldownTimer?.isActive ?? false) {
+        return;
+      }
+      _wheelFeedCooldownTimer = Timer(const Duration(milliseconds: 320), () {});
+      if (dy > 0) {
+        widget.onNextFeedItem?.call();
+      } else {
+        widget.onPreviousFeedItem?.call();
+      }
+      return;
+    }
+
+    _adjustVolumeByDelta(dy < 0 ? 5.0 : -5.0);
+  }
+
+  bool _onHardwareKeyEvent(KeyEvent event) {
+    if (!mounted || !_isCurrentRouteActive()) return false;
     final key = event.logicalKey;
 
-    if (key == LogicalKeyboardKey.space) {
-      _togglePlayPause();
-      return KeyEventResult.handled;
+    if (event is KeyUpEvent && key == LogicalKeyboardKey.arrowRight) {
+      if (!_rightKeyPressed) return false;
+      _rightKeyHoldTimer?.cancel();
+      _rightKeyHoldTimer = null;
+      final wasLongPress = _rightKeyTriggeredLongPress;
+      _rightKeyPressed = false;
+      _rightKeyTriggeredLongPress = false;
+      if (wasLongPress) {
+        _stopTempSpeedup();
+      } else if (!_locked && !_isEditableTextFocused()) {
+        _seekRelativeSeconds(5);
+      }
+      return true;
     }
-    if (key == LogicalKeyboardKey.arrowLeft) {
-      final target =
-          widget.controller.position - const Duration(seconds: 10);
-      widget.controller.seek(target);
-      _showToast('快退 10 秒');
-      return KeyEventResult.handled;
+
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return false;
     }
-    if (key == LogicalKeyboardKey.arrowRight) {
-      final target =
-          widget.controller.position + const Duration(seconds: 10);
-      widget.controller.seek(target);
-      _showToast('快进 10 秒');
-      return KeyEventResult.handled;
+    if (_isEditableTextFocused()) return false;
+
+    final isDown = event is KeyDownEvent;
+    final isShift = HardwareKeyboard.instance.isShiftPressed;
+    final isAlt = HardwareKeyboard.instance.isAltPressed;
+    final isCtrlOrMeta = HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isMetaPressed;
+
+    if (key == LogicalKeyboardKey.escape &&
+        isDown &&
+        !isShift &&
+        !isAlt &&
+        !isCtrlOrMeta) {
+      if (widget.isFullscreen) {
+        _exitFullscreen();
+      } else if (widget.onBack != null) {
+        widget.onBack!();
+      } else {
+        Navigator.of(context).maybePop();
+      }
+      return true;
     }
+
+    if (_locked) return false;
+
+    if ((key == LogicalKeyboardKey.enter ||
+            key == LogicalKeyboardKey.numpadEnter) &&
+        isDown &&
+        isAlt &&
+        !isCtrlOrMeta) {
+      _toggleFullscreen();
+      return true;
+    }
+
+    if (isCtrlOrMeta) return false;
+
+    if (key == LogicalKeyboardKey.arrowRight && !isAlt) {
+      if (isShift) {
+        _seekRelativeSeconds(30);
+        return true;
+      }
+      if (isDown && !_rightKeyPressed) {
+        _rightKeyPressed = true;
+        _rightKeyTriggeredLongPress = false;
+        _rightKeyHoldTimer?.cancel();
+        _rightKeyHoldTimer = Timer(const Duration(milliseconds: 300), () {
+          if (mounted && _rightKeyPressed && !_locked) {
+            _rightKeyTriggeredLongPress = true;
+            _startTempSpeedup();
+          }
+        });
+      }
+      return true;
+    }
+
+    if (key == LogicalKeyboardKey.arrowLeft && !isAlt) {
+      _seekRelativeSeconds(isShift ? -30 : -5);
+      return true;
+    }
+
+    if (key == LogicalKeyboardKey.keyJ && !isAlt && !isShift) {
+      _seekRelativeSeconds(-10);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.keyL && !isAlt && !isShift) {
+      _seekRelativeSeconds(10);
+      return true;
+    }
+
+    final hasFeedNav =
+        widget.onPreviousFeedItem != null || widget.onNextFeedItem != null;
     if (key == LogicalKeyboardKey.arrowUp) {
-      final next = (widget.controller.playerVolume + 5).clamp(0.0, 100.0);
-      widget.controller.setVolume(next);
-      _showToast('音量 ${next.round()}%');
-      return KeyEventResult.handled;
+      if (hasFeedNav && !isAlt) {
+        if (isDown) widget.onPreviousFeedItem?.call();
+        return true;
+      }
+      _adjustVolumeByDelta(5);
+      return true;
     }
     if (key == LogicalKeyboardKey.arrowDown) {
-      final next = (widget.controller.playerVolume - 5).clamp(0.0, 100.0);
-      widget.controller.setVolume(next);
-      _showToast('音量 ${next.round()}%');
-      return KeyEventResult.handled;
+      if (hasFeedNav && !isAlt) {
+        if (isDown) widget.onNextFeedItem?.call();
+        return true;
+      }
+      _adjustVolumeByDelta(-5);
+      return true;
     }
-    if (key == LogicalKeyboardKey.keyM) {
-      widget.controller.toggleMute();
-      _showToast(widget.controller.muted ? '已静音' : '已恢复音量');
-      return KeyEventResult.handled;
+
+    if (!isAlt &&
+        (key == LogicalKeyboardKey.equal ||
+            key == LogicalKeyboardKey.add ||
+            key == LogicalKeyboardKey.numpadAdd)) {
+      _adjustVolumeByDelta(5);
+      return true;
     }
+    if (!isAlt &&
+        (key == LogicalKeyboardKey.minus ||
+            key == LogicalKeyboardKey.numpadSubtract)) {
+      _adjustVolumeByDelta(-5);
+      return true;
+    }
+
+    if (!isDown || isAlt) return false;
+
+    if ((key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.keyK) &&
+        !isShift) {
+      _togglePlayPause();
+      return true;
+    }
+
     if (key == LogicalKeyboardKey.keyF || key == LogicalKeyboardKey.f11) {
       _toggleFullscreen();
-      return KeyEventResult.handled;
+      return true;
     }
-    if (key == LogicalKeyboardKey.escape && widget.isFullscreen) {
-      _exitFullscreen();
-      return KeyEventResult.handled;
+
+    if (key == LogicalKeyboardKey.keyM && !isShift) {
+      _toggleMuteWithFeedback();
+      return true;
     }
-    return KeyEventResult.ignored;
+
+    if (key == LogicalKeyboardKey.keyC && !isShift) {
+      _stepPlaybackRate(0.25);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.keyX && !isShift) {
+      _stepPlaybackRate(-0.25);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.keyZ && !isShift) {
+      widget.controller.setRate(1.0);
+      _showToast('已恢复 1.0x 原速');
+      return true;
+    }
+
+    if (key == LogicalKeyboardKey.keyD && !isShift) {
+      final nextEnabled = !widget.controller.danmakuEnabled;
+      widget.controller.updateDanmakuConfig(enabled: nextEnabled);
+      _showToast(nextEnabled ? '已开启弹幕' : '已关闭弹幕');
+      return true;
+    }
+
+    if (key == LogicalKeyboardKey.keyT && !isShift) {
+      if (widget.onToggleAlwaysOnTop != null) {
+        widget.onToggleAlwaysOnTop!();
+        return true;
+      }
+      final win = ref.read(desktopWindowServiceProvider);
+      if (win.isSupported) {
+        win.toggleAlwaysOnTop();
+        _showToast(win.isAlwaysOnTop.value ? '窗口已置顶' : '已取消窗口置顶');
+        return true;
+      }
+      return false;
+    }
+
+    if (key == LogicalKeyboardKey.keyW && !isShift) {
+      if (widget.onToggleTheaterMode != null) {
+        widget.onToggleTheaterMode!();
+        return true;
+      }
+      return false;
+    }
+
+    if (key == LogicalKeyboardKey.pageUp ||
+        key == LogicalKeyboardKey.bracketLeft) {
+      final action = widget.onPreviousFeedItem ?? widget.onPreviousEpisode;
+      if (action != null) {
+        action();
+        return true;
+      }
+      return false;
+    }
+
+    if (key == LogicalKeyboardKey.pageDown ||
+        key == LogicalKeyboardKey.bracketRight) {
+      final action = widget.onNextFeedItem ?? widget.onNextEpisode;
+      if (action != null) {
+        action();
+        return true;
+      }
+      return false;
+    }
+
+    if (!isShift) {
+      final digit = _digitIndexFromKey(key);
+      if (digit != null && widget.controller.duration > Duration.zero) {
+        final targetMs =
+            (widget.controller.duration.inMilliseconds * digit * 0.1).round();
+        final target = Duration(milliseconds: targetMs);
+        widget.controller.seek(target);
+        _showToast('跳转至 ${digit * 10}% (${_formatDuration(target)})');
+        return true;
+      }
+    }
+
+    return false;
   }
 
   // ==================== 全屏与弹窗控制 ====================
@@ -1581,10 +2031,14 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
   @override
   Widget build(BuildContext context) {
     final ctrl = widget.controller;
+    final enableDoubleTap = !_locked &&
+        (_isDesktop ||
+            !widget.immersiveOnly ||
+            widget.onImmersiveDoubleTap != null);
+
     return Focus(
       focusNode: _focusNode,
-      autofocus: widget.isFullscreen,
-      onKeyEvent: _handleKeyEvent,
+      autofocus: _isDesktop || widget.isFullscreen,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final boxW = constraints.maxWidth.isFinite
@@ -1594,41 +2048,107 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
               ? constraints.maxHeight
               : 240.0;
 
-          return MouseRegion(
-            onHover: (_) {
-              if (!widget.immersiveOnly && !_controlsVisible) {
-                setState(() => _controlsVisible = true);
+          return Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (event) {
+              _lastPointerKind = event.kind;
+              _focusNode.requestFocus();
+              if (event.kind == PointerDeviceKind.mouse &&
+                  event.buttons == kMiddleMouseButton &&
+                  !_locked) {
+                _toggleMuteWithFeedback();
               }
-              _restartHideTimer();
             },
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.immersiveOnly
-                  ? _togglePlayPause
-                  : () {
-                      _focusNode.requestFocus();
-                      _toggleControls();
-                    },
-              onDoubleTap: _locked
-                  ? null
-                  : (widget.immersiveOnly
-                        ? widget.onImmersiveDoubleTap
-                        : _togglePlayPause),
-              onLongPressStart: _onLongPressStart,
-              onLongPressEnd: (_) => _onLongPressEnd(),
-              onLongPressCancel: _onLongPressEnd,
-              onVerticalDragStart: widget.immersiveOnly
-                  ? null
-                  : (d) => _onVerticalDragStart(d, boxW),
-              onVerticalDragUpdate: widget.immersiveOnly
-                  ? null
-                  : (d) => _onVerticalDragUpdate(d, boxH),
-              onVerticalDragEnd:
-                  widget.immersiveOnly ? null : _onVerticalDragEnd,
-              onHorizontalDragStart: _onHorizontalDragStart,
-              onHorizontalDragUpdate: (d) => _onHorizontalDragUpdate(d, boxW),
-              onHorizontalDragEnd: _onHorizontalDragEnd,
-              child: Container(
+            onPointerHover: (event) {
+              _lastPointerKind = event.kind;
+            },
+            onPointerSignal: (event) {
+              if (event is PointerScrollEvent) {
+                GestureBinding.instance.pointerSignalResolver.register(
+                  event,
+                  (PointerSignalEvent resolved) {
+                    if (resolved is PointerScrollEvent) {
+                      _handlePointerScroll(resolved);
+                    }
+                  },
+                );
+              }
+            },
+            child: MouseRegion(
+              cursor: _shouldHideCursor
+                  ? SystemMouseCursors.none
+                  : SystemMouseCursors.basic,
+              onHover: (_) {
+                if (widget.immersiveOnly) {
+                  if (!_immersivePointerActive) {
+                    setState(() => _immersivePointerActive = true);
+                  }
+                  _restartImmersiveCursorTimer();
+                } else {
+                  if (!_controlsVisible) {
+                    setState(() => _controlsVisible = true);
+                  }
+                  _restartHideTimer();
+                }
+              },
+              onExit: (_) {
+                _controlHoverCount = 0;
+                if (!widget.immersiveOnly &&
+                    _controlsVisible &&
+                    widget.controller.playing &&
+                    !_isDraggingSlider) {
+                  _restartHideTimer(delay: const Duration(milliseconds: 600));
+                }
+              },
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  _focusNode.requestFocus();
+                  if (_locked) {
+                    _toggleControls();
+                    return;
+                  }
+                  if (widget.immersiveOnly || _isMouseLikePointer) {
+                    if (!widget.immersiveOnly && !_controlsVisible) {
+                      setState(() => _controlsVisible = true);
+                    }
+                    _togglePlayPause();
+                  } else {
+                    _toggleControls();
+                  }
+                },
+                onDoubleTap: enableDoubleTap
+                    ? () {
+                        _focusNode.requestFocus();
+                        if (_isMouseLikePointer) {
+                          if (widget.showFullscreenButton ||
+                              widget.onToggleFullscreen != null) {
+                            _toggleFullscreen();
+                          } else {
+                            _togglePlayPause();
+                          }
+                        } else if (widget.immersiveOnly) {
+                          widget.onImmersiveDoubleTap?.call();
+                        } else {
+                          _togglePlayPause();
+                        }
+                      }
+                    : null,
+                onLongPressStart: _onLongPressStart,
+                onLongPressEnd: (_) => _onLongPressEnd(),
+                onLongPressCancel: _onLongPressEnd,
+                onVerticalDragStart: widget.immersiveOnly
+                    ? null
+                    : (d) => _onVerticalDragStart(d, boxW),
+                onVerticalDragUpdate: widget.immersiveOnly
+                    ? null
+                    : (d) => _onVerticalDragUpdate(d, boxH),
+                onVerticalDragEnd:
+                    widget.immersiveOnly ? null : _onVerticalDragEnd,
+                onHorizontalDragStart: _onHorizontalDragStart,
+                onHorizontalDragUpdate: (d) => _onHorizontalDragUpdate(d, boxW),
+                onHorizontalDragEnd: _onHorizontalDragEnd,
+                child: Container(
                 color: Colors.black,
                 child: Stack(
                   fit: StackFit.expand,
@@ -1713,23 +2233,26 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
 
                     // 7. 居中双击暂停/播放反馈图标
                     if (_centerFeedbackIcon != null)
-                      Center(
-                        child: Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.55),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            _centerFeedbackIcon,
-                            color: Colors.white,
-                            size: 40,
+                      IgnorePointer(
+                        child: Center(
+                          child: Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.55),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              _centerFeedbackIcon,
+                              color: Colors.white,
+                              size: 40,
+                            ),
                           ),
                         ),
                       ),
 
                     // 8. 手势 HUD（亮度 / 音量 / 进度预览 / 长按倍速）
-                    if (_hudType != _GestureHudType.none) _buildGestureHud(ctrl),
+                    if (_hudType != _GestureHudType.none)
+                      IgnorePointer(child: _buildGestureHud(ctrl)),
 
                     // 9. 轻提示 Toast 胶囊
                     if (_toastText != null)
@@ -1763,6 +2286,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                   ],
                 ),
               ),
+            ),
             ),
           );
         },
@@ -2052,9 +2576,12 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
       bottom: widget.isFullscreen,
       child: Column(
         children: [
-          // 顶部渐变控制栏
-          Container(
-            padding: const EdgeInsets.fromLTRB(6, 4, 8, 12),
+          // 顶部渐变控制栏（鼠标悬停时暂停自动隐藏）
+          MouseRegion(
+            onEnter: (_) => _setHoveringControls(true),
+            onExit: (_) => _setHoveringControls(false),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(6, 4, 8, 12),
             decoration: const BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
@@ -2149,6 +2676,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                 ),
               ],
             ),
+            ),
           ),
 
           // 中间区域（全屏提供快捷锁屏按钮）
@@ -2176,9 +2704,12 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
             ),
           ),
 
-          // 底部渐变进度与控制栏
-          Container(
-            padding: const EdgeInsets.fromLTRB(10, 12, 10, 6),
+          // 底部渐变进度与控制栏（鼠标悬停时暂停自动隐藏）
+          MouseRegion(
+            onEnter: (_) => _setHoveringControls(true),
+            onExit: (_) => _setHoveringControls(false),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(10, 12, 10, 6),
             decoration: const BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.bottomCenter,
@@ -2323,6 +2854,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                   ],
                 ),
               ],
+            ),
             ),
           ),
         ],

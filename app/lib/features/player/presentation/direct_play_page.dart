@@ -27,6 +27,7 @@ class _DirectPlayPageState extends ConsumerState<DirectPlayPage> {
   late PlayableStream _currentStream;
   late String _currentTitle;
   bool _isDesktopFullscreen = false;
+  bool _isTheaterMode = false;
 
   final TextEditingController _urlController = TextEditingController();
   final TextEditingController _refererController = TextEditingController();
@@ -83,6 +84,14 @@ class _DirectPlayPageState extends ConsumerState<DirectPlayPage> {
 
   void _exitDesktopFullscreen() {
     _windowService.setFullScreen(false);
+  }
+
+  void _toggleTheaterMode() {
+    if (_isDesktopFullscreen) return;
+    setState(() => _isTheaterMode = !_isTheaterMode);
+    _playerController.onToast?.call(
+      _isTheaterMode ? '已进入剧场模式 (W 还原)' : '已退出剧场模式',
+    );
   }
 
   Future<void> _openCurrentStream() async {
@@ -143,6 +152,7 @@ class _DirectPlayPageState extends ConsumerState<DirectPlayPage> {
             _windowService.isSupported ? _toggleDesktopFullscreen : null,
         onExitFullscreen:
             _windowService.isSupported ? _exitDesktopFullscreen : null,
+        onToggleTheaterMode: _toggleTheaterMode,
         onRequestRetry: _openCurrentStream,
       ),
     );
@@ -298,6 +308,7 @@ class _DirectPlayPageState extends ConsumerState<DirectPlayPage> {
       ],
     );
 
+    final hideSidePanel = _isDesktopFullscreen || _isTheaterMode;
     final body = (isWide || _isDesktopFullscreen)
         ? SafeArea(
             top: !_isDesktopFullscreen,
@@ -307,10 +318,10 @@ class _DirectPlayPageState extends ConsumerState<DirectPlayPage> {
             child: Row(
               children: [
                 Expanded(
-                  flex: _isDesktopFullscreen ? 100 : 64,
+                  flex: hideSidePanel ? 100 : 64,
                   child: playerArea,
                 ),
-                if (!_isDesktopFullscreen)
+                if (!hideSidePanel)
                   Expanded(
                     flex: 36,
                     child: Container(
