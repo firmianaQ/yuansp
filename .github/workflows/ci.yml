@@ -1,4 +1,4 @@
-# 持续集成工作流：校验协议包、代理网关、执行引擎、源仓库索引、Web 前端与 Flutter 主应用
+# ??????????????????????????????Web ??? Flutter ???
 name: CI
 
 on:
@@ -8,95 +8,119 @@ on:
     branches: [ main ]
 
 jobs:
-  # 校验纯 Dart 核心包（协议、代理、引擎）
+  # ??? Dart ?????????????
   dart-packages:
-    name: 校验 Dart 核心包
+    name: ?? Dart ???
     runs-on: ubuntu-latest
     steps:
-      - name: 检出代码
-        uses: actions/checkout@v4
+      - name: ????
+        uses: actions/checkout@v7
 
-      - name: 安装 Dart 与 Flutter 环境
+      - name: ?? Dart ? Flutter ??
+        id: flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
+          pub-cache: false
 
-      - name: 验证 ysp_protocol
+      - name: ?? Dart ?????
+        uses: actions/cache@v6
+        with:
+          path: ${{ steps.flutter.outputs.PUB-CACHE-PATH }}
+          key: linux-pub-packages-${{ steps.flutter.outputs.VERSION }}-${{ hashFiles('packages/*/pubspec.yaml', 'packages/*/pubspec.lock') }}
+          restore-keys: |
+            linux-pub-packages-${{ steps.flutter.outputs.VERSION }}-
+            linux-pub-packages-
+          save-always: true
+
+      - name: ?? ysp_protocol
         working-directory: packages/ysp_protocol
         run: |
           dart pub get
           dart analyze
           dart test
 
-      - name: 验证 ysp_proxy
+      - name: ?? ysp_proxy
         working-directory: packages/ysp_proxy
         run: |
           dart pub get
           dart analyze
           dart test
 
-      - name: 验证 ysp_engine
+      - name: ?? ysp_engine
         working-directory: packages/ysp_engine
         run: |
           dart pub get
           dart analyze
           dart test
 
-  # 校验源仓库 Schema 与哈希索引一致性
+  # ????? Schema ????????
   sources-registry:
-    name: 校验源仓库与示例源
+    name: ?????????
     runs-on: ubuntu-latest
     steps:
-      - name: 检出代码
-        uses: actions/checkout@v4
+      - name: ????
+        uses: actions/checkout@v7
 
-      - name: 安装 Node.js
-        uses: actions/setup-node@v4
+      - name: ?? Node.js
+        uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
 
-      - name: 运行索引一致性检查
+      - name: ?????????
         working-directory: sources
         run: node tools/build_registry.mjs --check
 
-  # 构建静态 Web 前端
+  # ???? Web ??
   web-build:
-    name: 构建 Web 源工坊前端
+    name: ?? Web ?????
     runs-on: ubuntu-latest
     steps:
-      - name: 检出代码
-        uses: actions/checkout@v4
+      - name: ????
+        uses: actions/checkout@v7
 
-      - name: 安装 Node.js
-        uses: actions/setup-node@v4
+      - name: ?? Node.js
+        uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - name: 安装依赖并构建
+      - name: ???????
         working-directory: web
         run: |
           npm ci || npm install
           npm run build
 
-  # 分析并测试 Flutter 主应用
+  # ????? Flutter ???
   flutter-app:
-    name: 校验 Flutter 主应用
+    name: ?? Flutter ???
     needs: [ dart-packages, sources-registry ]
     runs-on: ubuntu-latest
     steps:
-      - name: 检出代码
-        uses: actions/checkout@v4
+      - name: ????
+        uses: actions/checkout@v7
 
-      - name: 安装 Flutter 环境
+      - name: ?? Flutter ??
+        id: flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
+          pub-cache: false
 
-      - name: 获取依赖并静态分析与单测
+      - name: ?? Flutter ?????
+        uses: actions/cache@v6
+        with:
+          path: ${{ steps.flutter.outputs.PUB-CACHE-PATH }}
+          key: linux-pub-app-${{ steps.flutter.outputs.VERSION }}-${{ hashFiles('app/pubspec.yaml', 'app/pubspec.lock', 'packages/*/pubspec.yaml') }}
+          restore-keys: |
+            linux-pub-app-${{ steps.flutter.outputs.VERSION }}-
+            linux-pub-app-
+          save-always: true
+
+      - name: ????????????
         working-directory: app
         run: |
           flutter pub get

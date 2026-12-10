@@ -26,15 +26,36 @@ jobs:
   build-windows:
     name: Build Windows x64
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Flutter
+        id: flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
+          pub-cache: false
+
+      - name: Cache Pub dependencies
+        uses: actions/cache@v6
+        with:
+          path: ${{ steps.flutter.outputs.PUB-CACHE-PATH }}
+          key: windows-pub-${{ steps.flutter.outputs.VERSION }}-${{ hashFiles('app/pubspec.yaml', 'app/pubspec.lock', 'packages/*/pubspec.yaml') }}
+          restore-keys: |
+            windows-pub-${{ steps.flutter.outputs.VERSION }}-
+            windows-pub-
+          save-always: true
+
+      - name: Cache Windows CMake build
+        uses: actions/cache@v6
+        with:
+          path: app/build/windows/x64
+          key: windows-cmake-${{ inputs.build_mode || 'release' }}-${{ steps.flutter.outputs.VERSION }}-${{ hashFiles('app/pubspec.yaml', 'app/pubspec.lock', 'app/windows/**') }}
+          restore-keys: |
+            windows-cmake-${{ inputs.build_mode || 'release' }}-${{ steps.flutter.outputs.VERSION }}-
 
       - name: Install dependencies
         working-directory: app
@@ -62,7 +83,7 @@ jobs:
           Get-Content 'SHA256SUMS.txt'
 
       - name: Upload Windows artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: yuansp-windows-x64-${{ inputs.build_mode || 'release' }}
           path: |
