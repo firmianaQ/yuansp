@@ -1,0 +1,71 @@
+name: Build Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: 'Build mode (release or debug)'
+        required: false
+        default: 'release'
+        type: choice
+        options:
+          - release
+          - debug
+  push:
+    branches: [ main ]
+    paths:
+      - 'app/**'
+      - 'packages/**'
+      - '.github/workflows/build-windows.yml'
+
+concurrency:
+  group: build-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    name: Build Windows x64
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutte
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        working-directory: app
+        shell: pwsh
+        run: flutter pub get
+
+      - name: Build Windows executable
+        working-directory: app
+        shell: pwsh
+        run: |
+          $mode = "${{ inputs.build_mode || 'release' }}"
+          flutter build windows --$mode
+
+      - name: Package Windows bundle
+        working-directory: app
+        shell: pwsh
+        run: |
+          $mode = "${{ inputs.build_mode || 'release' }}"
+          $folder = if ($mode -eq 'debug') { 'Debug' } else { 'Release' }
+          $srcDir = "build/windows/x64/runner/$folder"
+          $zipName = "yuansp-windows-x64-$mode.zip"
+          Compress-Archive -Path "$srcDir/*" -DestinationPath $zipName -Force
+          $hash = (Get-FileHash -Path $zipName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zipName" | Out-File -FilePath 'SHA256SUMS.txt' -Encoding ascii
+          Get-Content 'SHA256SUMS.txt'
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: yuansp-windows-x64-${{ inputs.build_mode || 'release' }}
+          path: |
+            app/yuansp-windows-x64-*.zip
+            app/SHA256SUMS.txt
+          retention-days: 14
