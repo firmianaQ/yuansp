@@ -45,7 +45,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
     engineType: SourceEngineType.catalog,
   );
 
-  late final PageController _pageController;
+  late PageController _pageController;
   late final YspPlayerController _playerController;
   late final AppDatabase _db;
   late final DesktopWindowService _windowService;
@@ -85,7 +85,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
         ? 0
         : widget.args.initialIndex.clamp(0, _items.length - 1);
     _hasMore = !_isLocal && widget.args.moreTarget != null;
-    _pageController = PageController(initialPage: _currentIndex);
+    _pageController = PageController(initialPage: _currentIndex, keepPage: false);
 
     final settings = ref.read(appSettingsProvider).value ?? const AppSettings();
     _playerController = YspPlayerController(
@@ -147,21 +147,54 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
     super.dispose();
   }
 
+  PageController _recreatePageControllerForCurrentIndex() {
+    final oldController = _pageController;
+    _pageController = PageController(
+      initialPage: _currentIndex,
+      keepPage: false,
+    );
+    return oldController;
+  }
+
+  void _disposeControllerAfterFrame(PageController? controller) {
+    if (controller == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      controller.dispose();
+    });
+  }
+
+  void _setMiniTopMode(bool enabled) {
+    if (_miniTopMode == enabled) return;
+    PageController? oldController;
+    if (!enabled) {
+      // 退出迷你分栏重新挂载 PageView 时，按当前 _currentIndex 重建控制器，
+      // 避免切回旧页导致 isCurrent 为 false 而一直显示占位封面
+      oldController = _recreatePageControllerForCurrentIndex();
+    }
+    setState(() => _miniTopMode = enabled);
+    _disposeControllerAfterFrame(oldController);
+  }
+
   void _onDesktopFullScreenChanged() {
     final next = _windowService.isFullScreen.value;
     if (mounted && _isDesktopFullscreen != next) {
+      PageController? oldController;
+      if (next && _miniTopMode) {
+        oldController = _recreatePageControllerForCurrentIndex();
+      }
       setState(() {
         _isDesktopFullscreen = next;
         if (next && _miniTopMode) {
           _miniTopMode = false;
         }
       });
+      _disposeControllerAfterFrame(oldController);
     }
   }
 
   void _toggleDesktopFullscreen() {
     if (!_windowService.isFullScreen.value && _miniTopMode) {
-      setState(() => _miniTopMode = false);
+      _setMiniTopMode(false);
     }
     _windowService.toggleFullScreen();
   }
@@ -174,7 +207,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
     if (_isDesktopFullscreen) {
       _windowService.setFullScreen(false);
     }
-    setState(() => _miniTopMode = !_miniTopMode);
+    _setMiniTopMode(!_miniTopMode);
   }
 
   bool get _hasPreviousItem => _currentIndex > 0;
@@ -247,10 +280,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
       return;
     }
     if (_currentIndex + 1 < _items.length) {
-      _pageController.nextPage(
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOutCubic,
-      );
+      _goToNextItem();
     }
   }
 
@@ -1118,7 +1148,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
                                   if (eps.length > 1) {
                                     _openEpisodesDrawer(item, eps);
                                   } else {
-                                    setState(() => _miniTopMode = true);
+                                    _setMiniTopMode(true);
                                   }
                                 },
                               ),
@@ -1986,7 +2016,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
             isFullscreen: _isDesktopFullscreen,
             showBackButton: true,
             showFullscreenButton: _windowService.isSupported,
-            onBack: () => setState(() => _miniTopMode = false),
+            onBack: () => _setMiniTopMode(false),
             onToggleFullscreen: _windowService.isSupported
                 ? _toggleDesktopFullscreen
                 : null,
@@ -2007,7 +2037,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
                 backgroundColor: Colors.black.withValues(alpha: 0.68),
                 foregroundColor: Colors.white,
               ),
-              onPressed: () => setState(() => _miniTopMode = false),
+              onPressed: () => _setMiniTopMode(false),
               icon: const Icon(Icons.open_in_full_rounded, size: 16),
               label: const Text('展开沉浸流', style: TextStyle(fontSize: 12)),
             ),
@@ -2055,7 +2085,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
                   ),
                 ),
                 TextButton.icon(
-                  onPressed: () => setState(() => _miniTopMode = false),
+                  onPressed: () => _setMiniTopMode(false),
                   icon: const Icon(Icons.fullscreen_rounded, size: 18),
                   label: const Text('还原'),
                 ),

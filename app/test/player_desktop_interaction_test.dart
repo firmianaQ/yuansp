@@ -1,10 +1,18 @@
+import 'package:drift/drift.dart' hide isNotNull;
+import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:ysp_protocol/ysp_protocol.dart';
+import 'package:yuansp_app/core/database/app_database.dart';
+import 'package:yuansp_app/core/navigation/app_routes.dart';
+import 'package:yuansp_app/core/providers/app_providers.dart';
 import 'package:yuansp_app/core/settings/app_settings.dart';
+import 'package:yuansp_app/features/player/presentation/short_feed_player_page.dart';
+import 'package:yuansp_app/features/player/widgets/player_cover_image.dart';
 import 'package:yuansp_app/features/player/widgets/ysp_player_surface.dart';
 
 void main() {
@@ -354,6 +362,81 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
       await tester.pump();
       expect(controller.muted, mutedBeforeDialog);
+    });
+
+    testWidgets('短视频页按 W 进入迷你分栏切选其他视频后再按 W 还原时同步显示新视频画布而非旧占位图', (
+      tester,
+    ) async {
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      const items = [
+        MediaItem(
+          id: 'local_1',
+          sourceId: 'local.device',
+          title: '本地视频一',
+          playStream: PlayableStream(url: '/tmp/v1.mp4'),
+        ),
+        MediaItem(
+          id: 'local_2',
+          sourceId: 'local.device',
+          title: '本地视频二',
+          playStream: PlayableStream(url: '/tmp/v2.mp4'),
+        ),
+        MediaItem(
+          id: 'local_3',
+          sourceId: 'local.device',
+          title: '本地视频三',
+          playStream: PlayableStream(url: '/tmp/v3.mp4'),
+        ),
+      ];
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+          ],
+          child: const MaterialApp(
+            home: ShortFeedPlayerPage(
+              args: ShortFeedRouteArgs(
+                items: items,
+                initialIndex: 0,
+                isLocalFeed: true,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('1 / 3'), findsOneWidget);
+      expect(
+        tester.widget<YspPlayerSurface>(find.byType(YspPlayerSurface)).title,
+        '本地视频一',
+      );
+
+      // 按 W 进入迷你分栏
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('展开沉浸流'), findsOneWidget);
+
+      // 在底部网格选择第 3 条视频
+      await tester.tap(find.text('本地视频三').last);
+      await tester.pump(const Duration(milliseconds: 150));
+
+      // 再次按 W 还原沉浸流，应直接定位到第 3 条视频并挂载 YspPlayerSurface（而非第 1 条的占位封面）
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(find.text('展开沉浸流'), findsNothing);
+      expect(find.text('3 / 3'), findsOneWidget);
+      expect(find.byType(YspPlayerSurface), findsOneWidget);
+      expect(
+        tester.widget<YspPlayerSurface>(find.byType(YspPlayerSurface)).title,
+        '本地视频三',
+      );
+      expect(find.byType(PlayerCoverImage), findsNothing);
     });
   });
 }
