@@ -76,6 +76,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   late _SearchMode _mode;
   String? _selectedSingleSourceId;
   final Set<String> _selectedAggregateIds = <String>{};
+  final Set<String> _knownAggregateSourceIds = <String>{};
   bool _aggregateIdsInitialized = false;
   bool _showSourcePickerPanel = false;
   bool _groupAggregateBySource = false;
@@ -154,12 +155,27 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         if (caps.isEmpty || caps.contains(SourceCapability.search)) {
           _selectedAggregateIds.add(entry.manifest.id);
         }
+        _knownAggregateSourceIds.add(entry.manifest.id);
       }
       if (_selectedAggregateIds.isEmpty) {
         _selectedAggregateIds.addAll(validIds);
       }
     } else {
       _selectedAggregateIds.removeWhere((id) => !validIds.contains(id));
+      _knownAggregateSourceIds.removeWhere((id) => !validIds.contains(id));
+      // 新导入且具备搜索能力的源自动勾选加入聚合搜索，避免用户新装源后仍只搜旧源
+      for (final entry in sources) {
+        final id = entry.manifest.id;
+        if (_knownAggregateSourceIds.add(id)) {
+          final caps = entry.manifest.capabilities;
+          if (caps.isEmpty || caps.contains(SourceCapability.search)) {
+            _selectedAggregateIds.add(id);
+          }
+        }
+      }
+      if (_selectedAggregateIds.isEmpty && validIds.isNotEmpty) {
+        _selectedAggregateIds.addAll(validIds);
+      }
     }
 
     if (_selectedSingleSourceId == null ||
