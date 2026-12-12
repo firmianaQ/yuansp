@@ -130,6 +130,33 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v7
 
+      # 新版 windows-latest 镜像中的 Git for Windows 不再内置 unzip，
+      # 缓存未命中时会导致 subosito/flutter-action@v2 解压失败。
+      - name: 补齐 Windows 解压命令（兼容 flutter-action）
+        shell: bash
+        run: |
+          if ! command -v unzip >/dev/null 2>&1; then
+            shim_dir="$RUNNER_TEMP/unzip-shim"
+            mkdir -p "$shim_dir"
+            cat <<'EOF' > "$shim_dir/unzip"
+          #!/usr/bin/env bash
+          set -eu
+          dest="."
+          archive=""
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -d) dest="$2"; shift 2 ;;
+              -*) shift ;;
+              *) archive="$1"; shift ;;
+            esac
+          done
+          mkdir -p "$dest"
+          "$(cygpath --sysdir)/tar.exe" -xf "$(cygpath -w "$archive")" -C "$(cygpath -w "$dest")"
+          EOF
+            chmod +x "$shim_dir/unzip"
+            echo "$(cygpath -w "$shim_dir")" >> "$GITHUB_PATH"
+          fi
+
       - name: 配置 Flutter
         id: flutter
         uses: subosito/flutter-action@v2
