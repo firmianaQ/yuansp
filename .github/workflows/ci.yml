@@ -64,7 +64,6 @@ concurrency:
 jobs:
   plan:
     name: 选择构建平台
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     outputs:
       targets: ${{ steps.select.outputs.targets }}
@@ -74,10 +73,10 @@ jobs:
           fetch-depth: 2
 
       - name: 判断应用或依赖是否变更
-        if: github.event_name == 'push'
+        if: github.event_name != 'workflow_dispatch'
         id: changes
         env:
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           # 一次推送可能包含多个提交。旧提交不可用时保守地执行构建。
           if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
@@ -116,6 +115,8 @@ jobs:
                      'android': 'ubuntu-latest', 'macos': 'macos-latest'}
           if os.environ['GITHUB_EVENT_NAME'] == 'push':
               platforms = [] if os.environ['UNCHANGED'] else ['windows', 'ios']
+          elif os.environ['GITHUB_EVENT_NAME'] == 'pull_request':
+              platforms = [] if os.environ['UNCHANGED'] else ['windows']
           else:
               options = json.loads(os.environ['INPUTS'])
               platforms = [p for p in runners if options['publish_release'] or options['build_' + p]]
@@ -349,9 +350,36 @@ jobs:
 
       - run: flutter pub get
 
+      - name: Windows 原生追剧冒烟测试
+        if: matrix.platform == 'windows' && github.event_name == 'pull_request'
+        run: flutter test integration_test/windows_series_native_test.dart -d windows --reporter expanded
+
       - name: 编译 Windows x64
         if: matrix.platform == 'windows'
         run: flutter build windows "--$env:MODE"
+
+      - name: 验证 Windows 包可启动
+        if: matrix.platform == 'windows' && github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          $folder = if ($env:MODE -eq 'debug') { 'Debug' } else { 'Release' }
+          $exe = (Resolve-Path "build/windows/x64/runner/$folder/yuansp_app.exe").Path
+          $app = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(25)
+            do {
+              Start-Sleep -Milliseconds 250
+              $app.Refresh()
+              if ($app.HasExited) { throw "YuanSP exited before showing its window (code $($app.ExitCode))" }
+            } while ($app.MainWindowHandle -eq 0 -and [DateTime]::UtcNow -lt $deadline)
+            if ($app.MainWindowHandle -eq 0) { throw "YuanSP did not show its window" }
+          } finally {
+            if (!$app.HasExited) {
+              if (!$app.CloseMainWindow() -or !$app.WaitForExit(5000)) {
+                Stop-Process -Id $app.Id
+              }
+            }
+          }
 
       - name: 打包 Windows x64
         if: matrix.platform == 'windows'
