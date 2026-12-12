@@ -1,120 +1,65 @@
-# 五端跨平台环境准备、本地编译与自动发版指南
+# 多平台构建与发布
 
-猿视频（`app/`）基于 Flutter 框架与 `media_kit`（libmpv）打造，支持一套代码编译运行于 **Android / iOS / iPadOS / macOS / Windows** 五个主流平台。
+[文档目录](README.md) · [运行客户端](../app/README.md) · [下载与安装](../README.md#下载与安装) · [GitHub Actions](#通过-github-actions-构建和发布)
 
----
+## 环境准备
 
-## 1. 通用环境前置要求
+安装 Git 和 Flutter 稳定版，用 `flutter --version` 确认随附的 Dart 满足 [app/pubspec.yaml](../app/pubspec.yaml) 的 `^3.14.0` 约束。运行 `flutter doctor -v` 检查所选平台。校验视频源或构建网站时，建议与 CI 一样使用 Node.js 24。
 
-- **Flutter SDK**：建议 `3.35+`（需匹配 `app/pubspec.yaml` 中声明的 Dart SDK `^3.13.7`）
-- **Git** 与 **Node.js 22+**（如需本地校验 `sources/` 或构建 `web/`）
-- 首次拉取源码后，先检查全仓依赖与代码生成产物：
+| 构建目标 | 本机工具链 | 项目配置 |
+| --- | --- | --- |
+| Windows x64 | Windows、Visual Studio 的「使用 C++ 的桌面开发」工作负载和 Windows SDK | [Windows 工程](../app/windows/) |
+| Android | Android SDK、JDK 21，按 Gradle 提示安装对应的 NDK | [Gradle 配置](../app/android/app/build.gradle.kts)采用 Flutter 提供的 SDK 版本，最低 API 至少为 24 |
+| iPhone / iPad | macOS、Xcode、CocoaPods | [iOS Podfile](../app/ios/Podfile) 指定 iOS 15.0 |
+| macOS | macOS、Xcode、CocoaPods | [macOS Podfile](../app/macos/Podfile) 指定 macOS 12.0 |
+
+## 本地打包
+
+先从仓库根目录执行 `cd app` 和 `flutter pub get`。下列命令均在 `app/` 下运行，只需执行目标平台对应的一项。
+
+| 目标 | 命令 | 输出位置 |
+| --- | --- | --- |
+| Windows | `flutter build windows --release` | `build/windows/x64/runner/Release/`，分发时保留整个目录及 DLL、`data/` |
+| Android 分架构 APK | `flutter build apk --release --split-per-abi` | `build/app/outputs/flutter-apk/` |
+| Android App Bundle | `flutter build appbundle --release` | `build/app/outputs/bundle/release/` |
+| iOS 未签名应用 | `flutter build ios --release --no-codesign` | `build/ios/iphoneos/Runner.app` |
+| macOS | `flutter build macos --release` | `build/macos/Build/Products/Release/` 内的 `.app` |
+
+### 签名与安装
+
+- **Android** 使用包名 `com.tiwei.yuansp`。将自己的签名参数写入本机的 `app/android/key.properties`，格式见下方。使用绝对路径可以避免 Gradle 相对路径歧义。请勿提交密钥库和密码。未找到密钥库时，当前构建会回退到调试签名，即使构建模式为 `release`。覆盖安装需要签名一致，跨 CI 运行时尤其要注意。
+- **iOS** 本地命令只产生 `.app`。CI 将其放入 `Payload/` 后压成未签名 IPA。安装到真机前需用匹配的证书和描述文件签名。若从 Xcode 运行，打开 `ios/Runner.xcworkspace` 并为 Runner 选择开发团队。
+- **macOS** 下载的 ZIP 只包含应用包。对外分发前按目标渠道要求完成代码签名和公证。
+
+```properties
+storeFile=D:/keys/yuansp.jks
+storePassword=REPLACE_WITH_STORE_PASSWORD
+keyAlias=REPLACE_WITH_ALIAS
+keyPassword=REPLACE_WITH_KEY_PASSWORD
+```
+
+Android 模拟器有声音却黑屏且日志包含 `EGL_BAD_ATTRIBUTE` 时，尝试把虚拟设备的图形渲染切到 Software / SwiftShader，再用真机复核。
+
+## 全仓检查
+
+以下命令从仓库根目录运行，适用于 Bash 或 Git Bash。在 PowerShell 中也可分别进入 `packages/ysp_protocol`、`packages/ysp_proxy`、`packages/ysp_engine` 运行相同的三条 Dart 命令，再按注释切换目录完成其余检查。
 
 ```bash
-# 1. 验证核心 Dart 包（无需任何原生构建工具）
+set -e
 for pkg in ysp_protocol ysp_proxy ysp_engine; do
-  (cd packages/$pkg && dart pub get && dart analyze && dart test)
+  (cd "packages/$pkg" && dart pub get && dart analyze && dart test)
 done
 
-# 2. 拉取 Flutter 主应用依赖
-cd app
-flutter pub get
-
-# 3. 若修改了 app_database.dart 中的 Drift 表结构，请重新生成代码
-dart run build_runner build --delete-conflicting-outputs
-
-# 4. 静态分析与单元测试
-flutter analyze
-flutter test
+# 仓库根目录
+node sources/tools/build_registry.mjs --check
+# web/ 和 app/ 各自在子 shell 内运行
+(cd web && npm ci && npm run build)
+(cd app && flutter pub get && flutter analyze && flutter test)
 ```
 
----
+索引摘要取决于文件的实际字节。Windows 检出时若自动转换为 CRLF，请先看[索引校验说明](GITHUB_DISTRIBUTION.md#生成与校验索引)。修改数据库结构后还需[重新生成 Drift 代码](../app/README.md#检查与测试)。
 
-## 2. 各平台编译工具链与本地出包指令
-
-### 2.1 Android（手机与安卓平板）
-
-- **环境要求**：JDK 21（Temurin）、Android SDK（API 34/35）与 Android Build Tools。
-- **本地编译指令**：
-
-```bash
-cd app
-# 分架构打包（推荐，大幅减小单个 APK 体积）
-flutter build apk --release --split-per-abi
-# 产物路径：app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk 等
-
-# 或生成 Google Play / 通用 AAB 包
-flutter build appbundle --release
-```
-
-- **已配置权限与深链清单（`app/android/app/src/main/AndroidManifest.xml`）**：
-  - `INTERNET` / `ACCESS_NETWORK_STATE` / `ACCESS_WIFI_STATE`：拉取源仓库、网络播放与本地回环代理。
-  - `CHANGE_WIFI_MULTICAST_STATE`：局域网 SSDP 多播搜索支持 DLNA 投屏的电视或机顶盒。
-  - `WAKE_LOCK`：全屏视频播放期间保持屏幕常亮。
-  - `android:usesCleartextTraffic="true"`：兼容本地回环 `http://127.0.0.1` 媒体代理服务及第三方明文流地址。
-  - `<data android:scheme="yuansp" />`：允许外部浏览器或源商店通过 `yuansp://` 深链直接唤醒 App 导入源。
-- **常见构建与模拟器调试排障**：
-  - **中文父路径下的静态分析**：若工程放置在含非 ASCII（中文）字符的路径下，`flutter analyze` 可能因 Dart LSP Server JSON-RPC 编码问题报错，可直接使用 `dart analyze` 完成全量静态检查。
-  - **Gradle 网络代理（严禁写入仓库配置）**：受限网络环境构建 Android 包时，请通过临时环境变量注入代理，切勿修改 `app/android/gradle.properties` 提交个人代理地址：
-    ```bash
-    HTTP_PROXY=http://127.0.0.1:<代理端口> HTTPS_PROXY=http://127.0.0.1:<代理端口> \
-    GRADLE_OPTS="-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=<代理端口> -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=<代理端口>" \
-    flutter build apk --debug
-    ```
-  - **Android 模拟器播放画面黑屏（`EGL_BAD_ATTRIBUTE`）**：部分 Android Studio 虚拟设备（如 API 35 默认宿主机 GPU 透传）在创建 `media_kit` / libmpv OpenGL 上下文时可能触发 `EGL_emulation: eglCreateContext error 0x3004 (EGL_BAD_ATTRIBUTE)`，导致音频、进度与弹幕正常但视频画面黑屏。可在 AVD 设置中将 `OpenGL ES renderer` 切换为 `SwiftShader / Software`，或直接在真机上运行验收。
-
-### 2.2 iOS 与 iPadOS（iPhone / iPad）
-
-- **环境要求**：macOS 主机 + Xcode（15+）+ CocoaPods（`sudo gem install cocoapods` 或 Homebrew 安装）。
-- **本地编译指令**：
-
-```bash
-cd app/ios && pod install && cd ..
-# 调试真机运行
-flutter run -d <ios-device-id>
-
-# 编译未签名或归档 Release 包（Xcode Archive 导出 .ipa 供自签名或分发）
-flutter build ios --release --no-codesign
-```
-
-- **已配置权限与深链清单（`app/ios/Runner/Info.plist`）**：
-  - `CFBundleURLSchemes`：`["yuansp"]`，支持网页一键唤醒导入。
-  - `NSAppTransportSecurity`：`NSAllowsArbitraryLoads = true` 与 `NSAllowsLocalNetworking = true`，保障本地回环代理与多协议视频流加载。
-  - `NSLocalNetworkUsageDescription`：向用户解释使用局域网权限发现附近 DLNA 大屏设备的用途。
-  - `UISupportedInterfaceOrientations~ipad`：支持 iPad 全四方向旋转及分屏多任务适配。
-
-### 2.3 macOS 桌面端（Apple Silicon & Intel）
-
-- **环境要求**：macOS 主机 + Xcode + CocoaPods。
-- **本地编译指令**：
-
-```bash
-cd app
-flutter build macos --release
-# 产物路径：app/build/macos/Build/Products/Release/yuansp_app.app
-```
-
-- **已配置沙盒权限（`app/macos/Runner/DebugProfile.entitlements` 与 `Release.entitlements`）**：
-  - `com.apple.security.app-sandbox = true`：开启 macOS 应用沙盒保障系统安全。
-  - `com.apple.security.network.client = true`：允许发起 GitHub 与视频源出站请求。
-  - `com.apple.security.network.server = true`：允许本地 `127.0.0.1` HTTP Range 媒体代理服务绑定端口并接收局域网 DLNA 响应。
-
-### 2.4 Windows 桌面端（x64）
-
-- **环境要求**：Windows 10/11 + Visual Studio 2022（勾选“使用 C++ 的桌面开发”工作负载及 Windows 10/11 SDK）。
-- **本地编译指令**：
-
-```powershell
-cd app
-flutter build windows --release
-# 产物目录：app\build\windows\x64\runner\Release\（包含 exe 及 media_kit 依赖的 libmpv DLL）
-```
-
-> 分发 Windows 绿色版时，必须将 `Release/` 目录下的全部 `.dll` 与 `data/` 文件夹一并打包成压缩包，不可只复制单个 `.exe`。
-
----
-
-## 3. 通过 GitHub Actions 构建和发布
+## 通过 GitHub Actions 构建和发布
 
 在仓库的 **Actions → CI & Build** 中查看检查结果和构建产物。工作流配置见 [ci.yml](../.github/workflows/ci.yml)。
 
@@ -127,3 +72,7 @@ flutter build windows --release
 1. 在 **Run workflow** 中选择要发布的版本，勾选 `publish_release`，填写 `tag_name`（例如 `v3.1.0`）。新标签会指向此次构建的提交。已有标签必须指向同一提交。仅推送标签不会触发发布。
 2. 发版会自动执行全部检查，并使用 `release` 模式构建四个平台，覆盖手动选择的平台、模式和跳过检查选项。
 3. 四端都成功后，GitHub Release 会附带自动生成的变更说明、按 ABI 拆分的 Android APK、`yuansp-macos.zip`、`yuansp-windows-x64.zip`、`yuansp-ios-unsigned.ipa` 和 `SHA256SUMS.txt`。iOS 包需自行签名后安装。
+
+下载后，在 PowerShell 中用 `Get-FileHash ./yuansp-windows-x64.zip -Algorithm SHA256` 与同一 Release 的 `SHA256SUMS.txt` 对照。若已下载所有附件，可在提供 GNU Coreutils 的终端中执行 `sha256sum -c SHA256SUMS.txt`。
+
+网站由单独的 [Deploy Pages](../.github/workflows/pages.yml) 工作流部署，触发条件见[分发指南](GITHUB_DISTRIBUTION.md#静态网站与-github-pages)。

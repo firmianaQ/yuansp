@@ -1,0 +1,2 @@
+# Published manifest digests are calculated from raw file bytes.
+sources/demos/*.ysp.json text eol=lf

@@ -1,61 +1,39 @@
-# 猿视频（YuanSP）可选 GitHub 边缘加速代理模板
+# 可选的 GitHub 资源代理
 
-> **重要声明**：本 Cloudflare Worker **完全属于可选项**。  
-> **即使您不部署本组件，猿视频客户端依然可以 100% 正常工作**——App 默认支持直连 GitHub，并内置多条社区公共镜像容灾。如果您希望拥有专属、低延迟且免受公共镜像限流的 GitHub Raw / Releases 加速通道，可按本指南 1 分钟免费部署。
+[文档目录](../../docs/README.md) · [视频源分发](../../docs/GITHUB_DISTRIBUTION.md) · [Worker 源码](src/worker.js)
 
-## 安全与边界设计
+这个 Cloudflare Worker 用于转发公开的 GitHub 文件和 API 请求。客户端可以直接使用可访问的仓库地址，局域网控制台由客户端提供，两者都无需部署 Worker。
 
-为防止代理服务被滥用为开放跳板（SSRF），`src/worker.js` 内建了严格的零信任边界：
+## 本地测试
 
-1. **严格白名单域名**：仅允许代理以下 4 个官方域名，其余任何域名或内网 IP 均直接返回 `403`：
-   - `raw.githubusercontent.com`（源清单与脚本文件）
-   - `github.com`（仓库页与 Release 跳转）
-   - `api.github.com`（GitHub Releases 版本检查）
-   - `objects.githubusercontent.com`（安装包下载直链）
-2. **重定向前置复核**：采用 `redirect: 'manual'` 并对每一跳 `Location` 重复执行白名单检查，杜绝通过 302 跳转绕过限制。
-3. **只读方法与请求头清洗**：仅放行 `GET` / `HEAD` / `OPTIONS`，自动剥离 `Cookie` 与敏感头，附加 `CORS` 与边缘缓存策略（API 60s、源清单 300s、Release 资产 86400s）。
+准备 Node.js 和 npm，在仓库根目录执行以下命令。
 
-## 一键部署步骤
-
-### 前置条件
-
-- 拥有一个免费的 [Cloudflare](https://dash.cloudflare.com/) 账号（Workers 免费版每天提供 100,000 次请求额度，个人日常完全够用）。
-- 本机已安装 Node.js（18+）。
-
-### 执行部署
-
-```bash
+```sh
 cd server/cf-github-proxy
+npx wrangler dev
+```
 
-# 首次使用需登录 Cloudflare 账号（按终端提示在浏览器授权即可）
+使用 Wrangler 输出的本地地址。访问根路径 `/` 可查看 `status` 和 `allowedHosts`。下面两种路径都指向本项目公开的说明文件，查询参数形式适合携带复杂地址。
+
+```text
+/https://raw.githubusercontent.com/firmianaQ/yuansp/main/README.md
+/?url=https%3A%2F%2Fraw.githubusercontent.com%2FfirmianaQ%2Fyuansp%2Fmain%2FREADME.md
+```
+
+## 请求范围
+
+- 只转发 `GET`、`HEAD`，在本地处理 `OPTIONS` 预检。其他方法返回 `405`。
+- 目标必须使用 HTTPS，主机限于 `raw.githubusercontent.com`、`github.com`、`api.github.com` 和 `objects.githubusercontent.com`。重定向也要符合白名单，部分 Release 下载可能因此返回 `403`。
+- 仅从请求中转发 `Accept`、`Range` 和 `If-None-Match`。不会转发 Cookie 或 Authorization。响应允许跨域读取并设置公共缓存头。请勿用于私有仓库或在 URL 里放令牌。
+- 响应的 `max-age` 对 GitHub API 为 60 秒，对 `objects.githubusercontent.com` 为 86400 秒，其他允许的主机为 300 秒。更新文件后可能短暂读到旧内容。
+
+## 部署到自己的账号
+
+先核对 [wrangler.toml](wrangler.toml) 中的服务名称和账号环境。模板没有访问者身份验证，公开部署前请评估流量、费用与限额。确认要发布时，在本目录执行以下命令。
+
+```sh
 npx wrangler login
-
-# 一键发布到 Cloudflare 全球边缘节点
 npx wrangler deploy
 ```
 
-部署成功后，终端会输出类似地址：
-
-```text
-https://yuansp-github-proxy.<你的子域>.workers.dev
-```
-
-> 提示：若 `*.workers.dev` 在部分网络环境访问不稳定，建议在 Cloudflare 控制台为该 Worker 绑定一个自己的自定义域名（例如 `https://gh.your-domain.com/`）。
-
-## 在猿视频客户端中启用
-
-1. 打开 **猿视频 App** -> **设置** -> **GitHub 镜像与加速设置**；
-2. 点击「添加自定义镜像前缀」，填入您刚刚部署的域名（末尾建议保留斜杠 `/`，例如 `https://gh.your-domain.com/`）；
-3. 点击「测速」按钮确认往返延迟正常后将其设为首选镜像；
-4. 之后无论是刷新 GitHub 源商店、校验源 SHA-256 还是下载 GitHub Releases 安装包，都将自动经由您的专属边缘节点加速。
-
-## 本地联调测试
-
-```bash
-cd server/cf-github-proxy
-npx wrangler dev
-
-# 新开终端测试健康检查与 Raw 代理（请替换为真实存在的仓库路径）
-curl http://127.0.0.1:8787/
-curl "http://127.0.0.1:8787/?url=https://raw.githubusercontent.com/octocat/Hello-World/master/README"
-```
+部署后用返回的域名重复上述测试。对外提供订阅前，应同时验证索引和其中的清单地址。代理不会改写索引内的相对路径或校正 SHA-256。

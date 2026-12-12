@@ -13,82 +13,15 @@ interface DemoCardItem {
   aspectRatio: number;
   creator: string;
   likes: string;
-  streamUrl: string;
 }
 
 const PREVIEW_ITEMS: DemoCardItem[] = [
-  {
-    id: 'bbb',
-    title: '大雄兔 Big Buck Bunny',
-    subtitle: 'Blender 开源动画经典 · 双线路正片',
-    badge: '1080P',
-    score: '9.6',
-    cover: 'https://peach.blender.org/wp-content/uploads/title_anouncement.jpg',
-    aspectRatio: 1.77,
-    creator: 'Peach 动画工坊',
-    likes: '1.8w',
-    streamUrl: 'https://media.w3.org/2010/05/bunny/movie.mp4',
-  },
-  {
-    id: 'sintel',
-    title: '辛特尔 Sintel',
-    subtitle: '冰原与幼龙的奇幻冒险短片',
-    badge: '高清预告',
-    score: '9.5',
-    cover: 'https://media.w3.org/2010/05/sintel/poster.png',
-    aspectRatio: 0.72,
-    creator: 'Durian 实验室',
-    likes: '2.5w',
-    streamUrl: 'https://media.w3.org/2010/05/sintel/trailer.mp4',
-  },
-  {
-    id: 'tos',
-    title: '钢铁之泪 Tears of Steel',
-    subtitle: '阿姆斯特丹实拍 CG 科幻电影',
-    badge: '中文字幕',
-    score: '9.3',
-    cover: 'https://mango.blender.org/wp-content/uploads/2012/09/tos-poster.jpg',
-    aspectRatio: 0.68,
-    creator: 'Mango 工作室',
-    likes: '3.1w',
-    streamUrl: 'https://download.blender.org/demo/movies/ToS/tears_of_steel_720p.mov',
-  },
-  {
-    id: 'ed',
-    title: '大象之梦 Elephants Dream',
-    subtitle: '全球首部开源 3D 动画长片',
-    badge: '720P',
-    score: '8.9',
-    cover: 'https://download.blender.org/ED/cover.jpg',
-    aspectRatio: 0.75,
-    creator: 'Orange 团队',
-    likes: '9.8k',
-    streamUrl: 'https://download.blender.org/ED/elephantsdream-720-h264-st-aac.mov',
-  },
-  {
-    id: 'lighthouse',
-    title: '海岸灯塔 Lighthouse',
-    subtitle: '流体模拟与海浪光影实验短片',
-    badge: '物理特效',
-    score: '8.8',
-    cover: 'https://download.blender.org/demo/movies/gallery/lighthouse.jpg',
-    aspectRatio: 1.33,
-    creator: 'Blender 画廊',
-    likes: '9.3k',
-    streamUrl: 'https://download.blender.org/demo/movies/gallery/lighthouse.mov',
-  },
-  {
-    id: 'meischeid',
-    title: '机械光影舞动实验',
-    subtitle: '几何节点与刚体动画测试',
-    badge: '实验片',
-    score: '8.7',
-    cover: 'https://download.blender.org/demo/movies/gallery/meischeid.jpg',
-    aspectRatio: 0.9,
-    creator: 'Blender 画廊',
-    likes: '6.7k',
-    streamUrl: 'https://download.blender.org/demo/movies/gallery/meischeid.mov',
-  },
+  { id: '1', title: '山间晨光', subtitle: '沿着山脊，等待第一缕阳光', badge: '旅行', score: '9.6', cover: './scenes/ridge.webp', aspectRatio: 1.77, creator: '山野日记', likes: '1.8w' },
+  { id: '2', title: '海岸灯塔', subtitle: '循着海浪的声音走向灯塔', badge: '风景', score: '9.5', cover: './scenes/coast.webp', aspectRatio: 0.72, creator: '沿海散步', likes: '2.5w' },
+  { id: '3', title: '星空露营', subtitle: '在星光下扎营过夜', badge: '露营', score: '9.3', cover: './scenes/night.webp', aspectRatio: 0.68, creator: '星空手记', likes: '3.1w' },
+  { id: '4', title: '海风来信', subtitle: '海边的慢生活', badge: '日记', score: '8.9', cover: './scenes/coast.webp', aspectRatio: 0.75, creator: '沿海散步', likes: '9.8k' },
+  { id: '5', title: '深夜营地', subtitle: '远离城市灯火的一夜', badge: '自然', score: '8.8', cover: './scenes/night.webp', aspectRatio: 1.33, creator: '星空手记', likes: '9.3k' },
+  { id: '6', title: '湖畔徒步', subtitle: '在清晨出发，沿湖而行', badge: '户外', score: '8.7', cover: './scenes/ridge.webp', aspectRatio: 0.9, creator: '山野日记', likes: '6.7k' },
 ];
 
 const VIEWPORT_SPECS: Record<ViewportSize, { label: string; widthPx: number; colsPoster: number; colsLandscape: number }> = {
@@ -103,18 +36,19 @@ const VIEWPORT_SPECS: Record<ViewportSize, { label: string; widthPx: number; col
 export function renderLayoutPreviewView(): HTMLElement {
   const root = document.createElement('div');
   let activeLayout: LayoutHint = 'posterGrid';
-  let activeViewport: ViewportSize = 'desktop';
+  let activeViewport: ViewportSize = window.innerWidth < 720 ? 'mobile' : window.innerWidth < 1024 ? 'tablet' : 'desktop';
 
   const closePlayerModal = () => {
     const old = document.getElementById('ysp-preview-player-modal');
-    if (old) old.remove();
+    if (old instanceof HTMLDialogElement) old.close();
   };
 
   const openVideoModal = (item: DemoCardItem) => {
     closePlayerModal();
-    const modal = document.createElement('div');
+    const modal = document.createElement('dialog');
+    modal.setAttribute('aria-label', item.title);
     modal.id = 'ysp-preview-player-modal';
-    modal.className = 'modal-backdrop';
+    modal.className = 'preview-dialog';
     modal.innerHTML = `
       <div class="modal-panel" style="max-width:740px;">
         <div class="modal-header">
@@ -124,27 +58,46 @@ export function renderLayoutPreviewView(): HTMLElement {
           </div>
           <button class="btn btn-sm" id="pv-close">关闭</button>
         </div>
-        <video
-          controls
-          autoplay
-          playsinline
-          poster="${escapeHtml(item.cover)}"
-          src="${escapeHtml(item.streamUrl)}"
-          style="width:100%;max-height:420px;border-radius:12px;background:#000;"
-        ></video>
-        <div style="margin-top:10px;font-size:12px;color:var(--text-muted);word-break:break-all;">
-          直连测试流：<code>${escapeHtml(item.streamUrl)}</code>
-        </div>
+        <img src="${item.cover}" alt="${escapeHtml(item.title)}" style="display:block;width:100%;border-radius:12px">
+        <video controls playsinline hidden style="width:100%;max-height:50vh;border-radius:12px;background:#000;"></video>
+        <p role="status" style="margin:12px 0;font-size:14px">可在浏览器中试播自己的视频，文件不会上传。</p>
+        <input type="file" accept="video/*" aria-label="选择本地视频" style="max-width:100%">
       </div>
     `;
     modal.addEventListener('click', (e) => {
       if (e.target === modal) closePlayerModal();
     });
     modal.querySelector('#pv-close')?.addEventListener('click', closePlayerModal);
+    const video = modal.querySelector('video')!;
+    const picker = modal.querySelector('input')!;
+    const status = modal.querySelector('p')!;
+    let localUrl: string | undefined;
+    picker.onchange = () => {
+      const file = picker.files?.[0];
+      if (!file) return;
+      if (localUrl) URL.revokeObjectURL(localUrl);
+      localUrl = URL.createObjectURL(file);
+      video.src = localUrl;
+      modal.querySelector('img')!.style.display = 'none';
+      video.hidden = false;
+      status.textContent = '点击播放控件开始本地预览。';
+    };
+    video.onerror = () => {
+      status.textContent = '无法播放该文件，请选择浏览器支持的视频格式。';
+    };
+    modal.onclose = () => {
+      video.pause();
+      if (localUrl) URL.revokeObjectURL(localUrl);
+      modal.remove();
+    };
     document.body.appendChild(modal);
+    modal.showModal();
   };
 
   const renderStage = () => {
+    root.querySelectorAll('.pill').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.classList.contains('active')));
+    });
     const frame = root.querySelector<HTMLElement>('#pv-frame');
     const specBar = root.querySelector<HTMLElement>('#pv-spec-bar');
     if (!frame || !specBar) return;
@@ -152,6 +105,7 @@ export function renderLayoutPreviewView(): HTMLElement {
     const vp = VIEWPORT_SPECS[activeViewport];
     const layoutMeta = LAYOUT_HINT_META[activeLayout];
     frame.style.width = `${vp.widthPx}px`;
+    frame.style.maxWidth = activeViewport === 'mobile' ? '100%' : 'none';
 
     let ruleDesc = '';
     if (activeLayout === 'posterGrid') ruleDesc = `${vp.colsPoster} 列竖版海报（2:3）`;
@@ -327,12 +281,20 @@ export function renderLayoutPreviewView(): HTMLElement {
     frame.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
         <strong style="font-size:14px;">模拟客户端内容区 · ${escapeHtml(vp.label)}</strong>
-        <span style="font-size:11.5px;color:var(--text-muted);">点击任意卡片可试播开源测试流</span>
+        <span style="font-size:11.5px;color:var(--text-muted);">点击卡片预览本地视频</span>
       </div>
       ${bodyHtml}
     `;
 
     frame.querySelectorAll<HTMLElement>('[data-play]').forEach((card) => {
+      card.tabIndex = 0;
+      card.role = 'button';
+      card.onkeydown = event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          card.click();
+        }
+      };
       card.addEventListener('click', () => {
         const id = card.getAttribute('data-play');
         const found = PREVIEW_ITEMS.find((i) => i.id === id);
@@ -347,15 +309,15 @@ export function renderLayoutPreviewView(): HTMLElement {
   root.innerHTML = `
     <div class="section-header">
       <div>
-        <h2 class="section-title">响应式布局预览工坊（LayoutHint 模拟器）</h2>
-        <p class="section-desc">YSP-v2 用 7 种语义化排版提示取代了旧版繁琐的 24 项像素级样式参数，由客户端随屏幕断点自适应渲染。</p>
+        <h1 class="section-title">布局预览</h1>
+        <p class="section-desc">切换布局和设备，查看 7 种排版效果。卡片为排版示例，点击可选择本地视频预览。</p>
       </div>
     </div>
 
     <div class="card" style="margin-bottom:16px;">
       <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;margin-bottom:12px;">
         <div>
-          <div class="form-label">1. 切换语义化布局（layoutHint）</div>
+          <div class="form-label">选择布局（layoutHint）</div>
           <div class="pill-group" id="pv-layout-pills">
             ${layoutKeys
               .map(
@@ -366,7 +328,7 @@ export function renderLayoutPreviewView(): HTMLElement {
           </div>
         </div>
         <div>
-          <div class="form-label">2. 切换目标设备视口</div>
+          <div class="form-label">选择设备</div>
           <div class="pill-group" id="pv-vp-pills">
             ${viewportKeys
               .map(

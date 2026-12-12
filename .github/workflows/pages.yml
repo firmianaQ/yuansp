@@ -1,4 +1,4 @@
-# 静态前端与源仓库索引自动部署到 GitHub Pages
+# 构建并部署项目官网
 name: Deploy Pages
 
 on:
@@ -6,7 +6,8 @@ on:
     branches: [ main ]
     paths:
       - 'web/**'
-      - 'sources/**'
+      - 'docs/**'
+      - 'app/README.md'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -21,7 +22,7 @@ concurrency:
 
 jobs:
   build:
-    name: 构建静态站点与源商店索引
+    name: 构建项目官网
     runs-on: ubuntu-latest
     steps:
       - name: 检出代码
@@ -34,17 +35,11 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - name: 校验源仓库并生成最新索引
-        working-directory: sources
-        run: node tools/build_registry.mjs
-
-      - name: 构建 Web 前端并同步源仓库静态文件
+      - name: 构建静态网站
         working-directory: web
         run: |
-          npm ci || npm install
+          npm ci
           npm run build
-          mkdir -p dist/sources
-          cp -r ../sources/registry ../sources/demos ../sources/schema dist/sources/
 
       - name: 上传 Pages 构建包
         uses: actions/upload-pages-artifact@v5

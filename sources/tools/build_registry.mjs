@@ -335,11 +335,11 @@ function collectDemoEntries() {
 function buildManifestObject(entries, updatedAt) {
   return {
     id: 'yuansp.official.demos',
-    name: '猿视频官方开源示例与模板源仓库',
+    name: '猿视频示例与模板',
     description:
-      '100% 合规开源示例片单（Blender 开放电影、CC0 短视频流、公开 HLS/DASH 测试频道）与 MacCMS v10 / 声明式规则 / JS 沙盒标准模板，由构建工具自动校验并计算 SHA-256 摘要。',
+      '包含开放电影、短视频和公开 HLS / DASH 测试流，以及 MacCMS、声明式规则和 JavaScript 模板。',
     author: 'yuansp',
-    homepage: 'https://github.com/ctop007/yuansp',
+    homepage: 'https://github.com/firmianaQ/yuansp',
     updatedAt,
     mirrors: DEFAULT_MIRRORS,
     sources: entries,

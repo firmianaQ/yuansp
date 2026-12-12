@@ -1,87 +1,52 @@
-# GitHub 源仓库分发、自动校验与加速部署指南
+# 视频源仓库与静态网站分发
 
-猿视频完全不设任何中心化私有服务端。任何开发者或社区都可以用自己的 GitHub 账号免费维护源仓库，借助仓库自带的校验脚本、GitHub Actions、GitHub Pages 与深链协议实现全自动分发。
+[文档目录](README.md) · [编写视频源](SOURCE_AUTHORING.md) · [索引字段](PROTOCOL_V2.md#仓库索引) · [客户端构建](MULTIPLATFORM_BUILD.md)
 
----
+分享单个源时可以直接提供 `.ysp.json` 文件，用户按[本地配置导入步骤](USER_GUIDE.md#视频源)添加。希望用户从一个地址选择、安装或更新多个源时，可以发布仓库索引。仅发布你有权分发的内容，提交前移除账号、令牌和私有媒体地址。
 
-## 1. Fork 或自建 GitHub 源仓库
+## 生成与校验索引
 
-您既可以直接 Fork 本仓库，也可以新建一个结构极简的公开 GitHub 仓库来托管自己的开源源集合：
+以下命令从仓库根目录运行，建议使用 Node.js 24。自建仓库时可保留 [sources](../sources/) 下的 `demos/`、`registry/`、`schema/` 和 `tools/` 目录结构，并在[生成器](../sources/tools/build_registry.mjs)中调整仓库标识、名称、主页和镜像列表。
 
-```text
-my-yuansp-sources/
-├── demos/                        # 存放所有 *.ysp.json 源清单与可选远程脚本
-│   ├── my-cinema.ysp.json
-│   └── my-shorts.ysp.json
-├── registry/
-│   └── index.json                # 由构建脚本自动生成的仓库总索引
-├── schema/                       # 协议 JSON Schema（用于校验与编辑器补全）
-└── tools/
-    └── build_registry.mjs        # 零依赖 Node 校验与哈希计算脚本
+1. 把清单放在 [sources/demos](../sources/demos/) 第一层，文件名以 `.ysp.json` 结尾。每个源使用唯一且稳定的 `id`，更新内容时递增 `version`。独立的 `.js` 文件不会成为索引条目。
+2. 新增、修改或移除清单后执行生成命令，检查 [registry/index.json](../sources/registry/index.json) 的差异。只想复现 CI 检查时，仅运行第二条命令。
+
+```sh
+node sources/tools/build_registry.mjs
+node sources/tools/build_registry.mjs --check
 ```
 
----
+3. 同时提交清单和生成的索引。`--check` 验证字段、部分嵌套 URL、枚举、时间戳有效性，以及除 `updatedAt` 外的索引内容和文件摘要。它不会请求媒体地址或执行清单中的脚本。
 
-## 2. 使用 `build_registry.mjs` 自动算 SHA-256 与校验
+**Windows 换行**　生成器按文件原始字节计算 SHA-256。[Git 属性](../.gitattributes)将 `sources/demos/*.ysp.json` 固定为 LF。旧工作区可用 `git ls-files --eol -- "sources/demos/*.ysp.json"` 检查。若显示 `w/crlf`，请用编辑器将对应清单保存为 UTF-8、LF，再校验索引。
 
-每当您在 `demos/` 中新增、更新或删除了 `.ysp.json` 文件后，执行以下命令即可完成结构校验并自动重算每个源文件的 64 位 SHA-256 摘要：
+## 发布可订阅的地址
 
-```bash
-cd sources
+项目官网不提供视频源目录、清单下载或订阅地址。以下步骤仅适用于独立托管自己有权分发的内容。
 
-# 1. 校验全部源并重新生成 registry/index.json
-node tools/build_registry.mjs
+[客户端](../packages/ysp_engine/lib/src/services/github_repo_service_impl.dart)以索引所在目录解析相对 URL。生成器写入的地址为 `demos/文件名.ysp.json`。在独立站点将生成的索引另存为 `index.json`，并在同一级目录下放置 `demos/` 和需要分发的清单。直接使用仓库中 `registry/index.json` 的原始地址会让客户端去请求不存在的 `registry/demos/`。
 
-# 2. 模拟 CI 环境执行一致性核验（若哈希或结构不一致则以退出码 1 报错）
-node tools/build_registry.mjs --check
+### 验证订阅
+
+1. 确认索引 URL 返回 JSON，条目 URL 返回对应的清单原文。不要使用 GitHub 的 HTML 文件预览页作为静态文件地址。
+2. 在「视频源」→「高级扩展」→「订阅源仓库」填写实际发布地址，例如 `https://example.org/sources/index.json`，点「订阅」。选择一个源完成安装，再测试分类、搜索、详情和播放。
+3. 若列表可见而安装返回 `404`，先按上面的规则检查路径。若出现 `checksumMismatch`，比较线上文件与索引的 SHA-256，检查换行、编码和缓存。摘要可验证文件与索引一致，仍需确认发布者可信。
+
+## 静态网站与 GitHub Pages
+
+本地预览时从仓库根目录运行以下命令。在 `web/` 中使用 `npm run build` 生成 `web/dist/`，可独立执行，无需先启动开发服务器。
+
+```sh
+cd web
+npm ci
+npm run dev
 ```
 
-### 为什么必须计算 SHA-256？
+[Vite 配置](../web/vite.config.ts)只构建官网。`sources/` 下的索引和清单不随网站发布。旧版开发环境若仍有自动生成的 `web/public/sources/`，请将它移出网站静态目录。
 
-猿视频客户端的 `GitHubRepoService.fetchSourceContent()` 在 `verifySha256 = true`（默认开启）时，会拿下载到的 `.ysp.json` 原文重新计算 SHA-256 并与 `index.json` 中记录的摘要对比。一旦发现被中间人劫持、CDN 缓存错乱或非授权篡改，客户端将立即拦截加载并抛出 `YspErrorCode.checksumMismatch`。
+| 工作流 | 触发与职责 |
+| --- | --- |
+| [CI & Build](../.github/workflows/ci.yml) | 向 `main` 提交 PR 或推送时检查已提交的索引并构建网站，也可手动运行检查 |
+| [Deploy Pages](../.github/workflows/pages.yml) | `main` 上的 `web/`、`docs/`、`app/README.md` 或该工作流变化时触发，也可手动运行。构建并部署 `web/dist/` |
 
----
-
-## 3. 搭配 GitHub Actions & GitHub Pages 自动化发布
-
-主仓已内置两条自动化工作流，Fork 后开启 GitHub Pages（Source 选择 **GitHub Actions**）即可零成本上线自己的静态源商店官网：
-
-1. **`.github/workflows/ci.yml`（向 `main` 推送或提交 PR 时校验，支持[多端构建和发版](MULTIPLATFORM_BUILD.md)）**：
-   - 自动执行 `cd sources && node tools/build_registry.mjs --check`，防止提交语法错误或忘记更新哈希的 PR 合入主干。
-   - 自动构建 `web/` 静态前端，确保页面无 TypeScript 编译错误。
-2. **`.github/workflows/pages.yml`（`main` 上的 `web/`、`sources/` 或此工作流变化时上线，也可手动运行）**：
-   - 自动执行 `node tools/build_registry.mjs` 生成最新索引。
-   - 执行 `npm run build` 打包 `web/`（构建插件会自动同步 `sources/registry`、`sources/demos`、`sources/schema` 至 `public/sources/`，工作流也会同步复制到 `dist/sources/`）。
-   - 自动发布到 `https://<你的用户名>.github.io/<仓库名>/`。
-
-> 上线后，您的**源商店网页**与**仓库订阅 JSON 地址**（`https://<你的用户名>.github.io/<仓库名>/sources/registry/index.json`）立即可用，且天然享受 GitHub Pages 全球 CDN。
-
----
-
-## 4. 通过 `yuansp://` 深链与二维码一键分享
-
-猿视频在 Android（`AndroidManifest.xml`）与 iOS/iPadOS（`Info.plist`）均已注册自定义协议头 `yuansp://`，支持从外部浏览器或 Web 源商店直接拉起 App 导入：
-
-- **导入单个源清单**：
-  ```text
-  yuansp://import?url=https%3A%2F%2Fraw.githubusercontent.com%2F<owner>%2F<repo>%2Fmain%2Fsources%2Fdemos%2Fblender-open-movies.ysp.json
-  ```
-- **订阅完整源仓库**：
-  ```text
-  yuansp://import?repo=https%3A%2F%2Fraw.githubusercontent.com%2F<owner>%2F<repo>%2Fmain%2Fsources%2Fregistry%2Findex.json
-  ```
-
-在 Web 源商店中，点击任意源卡片的 **「深链 & 二维码」** 或顶部 **「订阅整仓二维码」**，页面内建的纯前端 SVG 二维码生成器会即时输出标准矩阵图（无需把链接发往任何第三方二维码接口），使用手机扫码即可直达导入。
-
----
-
-## 5. 配置多镜像容灾与可选自建 Cloudflare 加速
-
-部分地区网络直连 `raw.githubusercontent.com` 或 `github.com` 可能较慢，推荐采用“仓库默认镜像 + 客户端测速 + 可选私有加速”三级容灾：
-
-1. **在 `index.json` 声明 `mirrors` 列表**：
-   `build_registry.mjs` 默认在索引中写入常用社区前缀（如 `https://mirror.ghproxy.com/`、`https://ghfast.top/`），客户端会自动对镜像发起延迟探测（`probeMirrorLatency`）并按可用性轮询。
-2. **在客户端设置中添加个人加速节点**：
-   打开 **猿视频 App -> 设置 -> GitHub 镜像与加速设置**，支持输入自定义加速前缀。
-3. **1 分钟部署专属 Cloudflare Worker（完全可选）**：
-   如果您担心社区公共镜像被限流，可按 [server/cf-github-proxy/README.md](../server/cf-github-proxy/README.md) 使用 `npx wrangler deploy` 一键部署白名单代理，再将 Worker 域名填入 App 镜像前缀即可。**注意：不部署该 Worker 时，客户端照样可 100% 正常工作。**
+自建 GitHub Pages 时，在仓库 **Settings → Pages** 里将来源设为 **GitHub Actions**，部署地址以工作流输出为准。Pages 提供下载入口、在线文档和源工坊。手机访问正在运行的电脑客户端请用[局域网控制台](USER_GUIDE.md#局域网控制台)。公开 GitHub 文件的转发选项见 [Worker 说明](../server/cf-github-proxy/README.md)。

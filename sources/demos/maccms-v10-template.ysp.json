@@ -1,11 +1,11 @@
 {
   "id": "template.maccms.v10",
   "name": "MacCMS v10 采集接口模板",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "protocolVersion": "2.0",
   "author": "yuansp",
   "description": "标准苹果 CMS（MacCMS v10）JSON 采集接口声明式模板。使用前请将 config.apiBase 中的占位域名 https://example-cms.org 替换为您自行搭建或合法授权的站点接口地址。",
-  "homepage": "https://github.com/ctop007/yuansp",
+  "homepage": "https://github.com/firmianaQ/yuansp",
   "tags": [
     "模板",
     "MacCMS",

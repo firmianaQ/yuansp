@@ -1,12 +1,12 @@
 {
   "id": "demo.open.shorts",
   "name": "开源沉浸短视频流",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "protocolVersion": "2.0",
   "author": "yuansp",
   "description": "演示猿视频抖音式上下滑沉浸短视频流与自适应瀑布流（shortFeed / waterfall）排版效果，附带创作者主页联动、可点击标签及真实公开短视频测试流。",
   "icon": "https://media.w3.org/2010/05/bunny/poster.png",
-  "homepage": "https://github.com/ctop007/yuansp",
+  "homepage": "https://github.com/firmianaQ/yuansp",
   "tags": [
     "短视频",
     "瀑布流",

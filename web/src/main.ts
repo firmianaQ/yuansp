@@ -1,147 +1,108 @@
 import './style.css';
-import { renderHomeView } from './views/homeView.ts';
-import { renderStoreView } from './views/storeView.ts';
-import { renderStudioView } from './views/studioView.ts';
-import { renderLayoutPreviewView } from './views/layoutPreviewView.ts';
+import './site.css';
+import { renderHomeView, renderDownloads } from './views/homeView.ts';
+import { icon, repo } from './site.ts';
 
-type TabKey = 'home' | 'store' | 'studio' | 'preview';
-
-const THEME_STORAGE_KEY = 'yuansp_web_theme';
-
-/**
- * 初始化全局主题（默认读取本地记忆或跟随系统明暗偏好）
- */
-function initTheme(): 'light' | 'dark' {
-  const saved = localStorage.getItem(THEME_STORAGE_KEY);
-  if (saved === 'light' || saved === 'dark') {
-    document.documentElement.setAttribute('data-theme', saved);
-    return saved;
-  }
-  const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches;
-  const resolved = prefersDark ? 'dark' : 'light';
-  document.documentElement.setAttribute('data-theme', resolved);
-  return resolved;
+const pages = { home: '首页', download: '下载', docs: '文档', studio: '源工坊', preview: '布局预览' };
+type Page = keyof typeof pages;
+const app = document.querySelector<HTMLElement>('#app')!;
+app.innerHTML = `
+  <header class="topbar"><div class="topbar-inner">
+    <a class="brand" href="#home"><img src="./icons/icon-192.png" width="34" height="34" alt="">猿视频 <span>YuanSP</span></a>
+    <nav id="nav" aria-label="主导航">${Object.entries(pages).map(([id,name]) => `<a href="#${id}">${name}</a>`).join('')}</nav>
+    <div class="topbar-actions">
+      <a class="github" href="${repo}" target="_blank" rel="noopener" aria-label="GitHub 仓库">${icon('github')}<span>GitHub</span></a>
+      <button class="icon-btn" id="theme"></button>
+      <button class="icon-btn" id="menu" aria-controls="nav" aria-expanded="false" aria-label="导航菜单">${icon('menu')}</button>
+    </div>
+  </div></header>
+  <main class="main-container" id="view-outlet" tabindex="-1"></main>
+  <footer><div class="footer-inner"><span>猿视频 YuanSP · <a href="${repo}/blob/main/LICENSE">MIT License</a></span>
+    <a href="#docs">使用指南</a><a href="${repo}/issues">问题反馈</a><a href="${repo}">GitHub ↗</a>
+  </div></footer>`;
+const outlet = document.querySelector<HTMLElement>('main')!;
+const menu = document.querySelector<HTMLButtonElement>('#menu')!;
+const theme = document.querySelector<HTMLButtonElement>('#theme')!;
+const key = 'yuansp_web_theme';
+function setTheme(dark: boolean) {
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  theme.innerHTML = icon(dark ? 'sun' : 'moon');
+  theme.title = dark ? '切换浅色模式' : '切换深色模式';
+  theme.setAttribute('aria-label',theme.title);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',dark ? '#0c1718' : '#f8faf8');
 }
-
-/**
- * 弹出轻量操作提示吐司
- */
-function showToast(message: string): void {
-  const existing = document.querySelector('.toast');
-  if (existing) existing.remove();
+let dark = matchMedia('(prefers-color-scheme: dark)').matches;
+try { dark = localStorage.getItem(key) ? localStorage.getItem(key) === 'dark' : dark; } catch { /* storage unavailable */ }
+setTheme(dark);
+theme.onclick = () => {
+  setTheme(dark = !dark);
+  try { localStorage.setItem(key, dark ? 'dark' : 'light'); } catch { /* session only */ }
+};
+function setMenu(open: boolean) {
+  menu.setAttribute('aria-expanded', String(open));
+  menu.innerHTML = icon(open ? 'close' : 'menu');
+  document.querySelector('#nav')!.classList.toggle('open',open);
+}
+menu.onclick = event => {
+  event.stopPropagation();
+  setMenu(menu.getAttribute('aria-expanded') !== 'true');
+};
+document.addEventListener('click', e => {
+  if (menu.getAttribute('aria-expanded') === 'true' && !menu.contains(e.target as Node)) setMenu(false);
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') {setMenu(false);menu.focus();}
+});
+function onToast(message: string) {
+  document.querySelector('.toast')?.remove();
   const toast = document.createElement('div');
   toast.className = 'toast';
+  toast.role = 'status';
   toast.textContent = message;
-  document.body.appendChild(toast);
-  window.setTimeout(() => {
-    toast.remove();
-  }, 2400);
+  document.body.append(toast);
+  setTimeout(() => toast.remove(), 2500);
 }
 
-/**
- * 挂载单页应用框架与 4 大交互视图切换逻辑
- */
-function mountApp(): void {
-  const appEl = document.querySelector<HTMLElement>('#app');
-  if (!appEl) return;
-
-  let currentTheme = initTheme();
-  let activeTab: TabKey = 'home';
-  let studioInitialJson: string | undefined;
-
-  // 支持通过 URL Hash 恢复页签（如 #store / #studio / #preview）
-  const hashTab = window.location.hash.replace(/^#/, '') as TabKey;
-  if (['home', 'store', 'studio', 'preview'].includes(hashTab)) {
-    activeTab = hashTab;
+let studio: HTMLElement | undefined;
+let generation = 0;
+async function navigate() {
+  const token = ++generation;
+  const [id, doc, section] = location.hash.slice(1).split('/');
+  const page: Page = Object.hasOwn(pages,id) ? id as Page : 'home';
+  if (id && !Object.hasOwn(pages, id)) history.replaceState(null, '', '#home');
+  document.title = `${page === 'home' ? '开源个人视频播放器' : pages[page]} · 猿视频 YuanSP`;
+  document.querySelectorAll('#nav a').forEach(link => {
+    if (link.getAttribute('href') === `#${page}`) link.setAttribute('aria-current','page');
+    else link.removeAttribute('aria-current');
+  });
+  document.querySelector<HTMLDialogElement>('#ysp-preview-player-modal')?.close();
+  outlet.setAttribute('aria-busy','true');
+  let view: HTMLElement;
+  try {
+    switch (page) {
+      case 'studio': {
+        const {renderStudioView} = await import('./views/studioView.ts');
+        studio ??= renderStudioView({onToast});
+        view = studio;
+        break;
+      }
+      case 'preview': view = (await import('./views/layoutPreviewView.ts')).renderLayoutPreviewView(); break;
+      case 'docs': view = (await import('./views/docsView.ts')).renderDocs(doc,section); break;
+      case 'download': view = renderDownloads(); break;
+      default: view = renderHomeView();
+    }
+  } catch (err) {
+    console.error(err);
+    view = document.createElement('div');
+    view.innerHTML = '<p>页面加载失败，请检查网络或刷新后重试。</p><button class="btn">重新加载</button>';
+    view.querySelector('button')!.onclick = () => location.reload();
   }
-
-  appEl.innerHTML = `
-    <header class="topbar">
-      <div class="topbar-inner">
-        <div class="brand" id="brand-home">
-          <span class="brand-mark">
-            <img src="./icons/icon-192.png" alt="猿视频" class="brand-mark-img" width="34" height="34" />
-          </span>
-          <span>猿视频 YuanSP</span>
-          <span class="brand-sub">YSP-v2</span>
-        </div>
-
-        <nav class="nav-tabs" aria-label="主导航">
-          <button class="nav-tab" data-tab="home">开源主页</button>
-          <button class="nav-tab" data-tab="store">源商店浏览器</button>
-          <button class="nav-tab" data-tab="studio">YSP-v2 源工坊</button>
-          <button class="nav-tab" data-tab="preview">响应式布局工坊</button>
-        </nav>
-
-        <div class="topbar-actions">
-          <button class="btn btn-sm" id="theme-toggle-btn" title="切换明暗主题">
-            ${currentTheme === 'dark' ? '切换浅色' : '切换深色'}
-          </button>
-          <a class="btn btn-sm btn-primary" href="https://github.com/yuansp/yuansp" target="_blank" rel="noopener noreferrer">
-            GitHub 仓库
-          </a>
-        </div>
-      </div>
-    </header>
-
-    <main class="main-container" id="view-outlet"></main>
-
-    <footer class="footer">
-      <div>猿视频（YuanSP 261206）· 纯净无后台开源模块化媒体框架 · 仅支持公开合法开源测试资源</div>
-    </footer>
-  `;
-
-  const outlet = appEl.querySelector<HTMLElement>('#view-outlet')!;
-  const themeBtn = appEl.querySelector<HTMLButtonElement>('#theme-toggle-btn')!;
-
-  const switchTab = (next: TabKey, extraJson?: string) => {
-    activeTab = next;
-    if (extraJson !== undefined) {
-      studioInitialJson = extraJson;
-    }
-    window.history.replaceState(null, '', `#${next}`);
-    renderCurrentView();
-  };
-
-  const renderCurrentView = () => {
-    appEl.querySelectorAll<HTMLButtonElement>('.nav-tab').forEach((btn) => {
-      btn.classList.toggle('active', btn.getAttribute('data-tab') === activeTab);
-    });
-
-    outlet.innerHTML = '';
-    if (activeTab === 'home') {
-      outlet.appendChild(renderHomeView((target) => switchTab(target as TabKey)));
-    } else if (activeTab === 'store') {
-      outlet.appendChild(
-        renderStoreView({
-          onToast: showToast,
-          onEditInStudio: (jsonText) => switchTab('studio', jsonText),
-        })
-      );
-    } else if (activeTab === 'studio') {
-      outlet.appendChild(renderStudioView({ onToast: showToast }, studioInitialJson));
-      studioInitialJson = undefined;
-    } else if (activeTab === 'preview') {
-      outlet.appendChild(renderLayoutPreviewView());
-    }
-  };
-
-  appEl.querySelector('#brand-home')?.addEventListener('click', () => switchTab('home'));
-  appEl.querySelectorAll<HTMLButtonElement>('.nav-tab').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const tab = btn.getAttribute('data-tab') as TabKey;
-      if (tab) switchTab(tab);
-    });
-  });
-
-  themeBtn.addEventListener('click', () => {
-    currentTheme = currentTheme === 'dark' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', currentTheme);
-    localStorage.setItem(THEME_STORAGE_KEY, currentTheme);
-    themeBtn.textContent = currentTheme === 'dark' ? '切换浅色' : '切换深色';
-  });
-
-  renderCurrentView();
+  if (token !== generation) return;
+  outlet.removeAttribute('aria-busy');
+  outlet.replaceChildren(view);
+  if (token > 1) outlet.focus({preventScroll:true});
+  window.scrollTo(0,0);
+  view.querySelector('.docs-article .target')?.scrollIntoView();
 }
-
-mountApp();
+window.addEventListener('hashchange',navigate);
+void navigate();

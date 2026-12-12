@@ -1,107 +1,51 @@
-# 猿视频（YuanSP）全平台系统架构设计文档
+# 系统架构
 
-本文档阐述猿视频开源全平台模块化视频聚合框架的 Monorepo 分层拓扑、包间依赖流向、本地 HTTP Range 媒体代理网关原理、多端响应式断点规范、Drift SQLite 数据模型以及与传统单端旧架构的核心对比。
+[文档目录](README.md) · [客户端代码入口](../app/README.md#代码入口) · [协议参考](PROTOCOL_V2.md) · [构建与发布](MULTIPLATFORM_BUILD.md)
 
----
+## 模块边界
 
-## 1. 全仓 Monorepo 架构拓扑
+[Flutter 客户端](../app/)在本机运行，负责界面、播放器和数据存储。三个 Dart 包通过路径依赖接入，在各自的目录下可以单独运行 `dart test`。
 
-项目采用“协议与内核纯 Dart 化 + 跨平台 UI 单一代码库 + 零私服开放源生态”的四层架构：
+| 模块 | 负责的工作 | 依赖的仓库内模块 |
+| --- | --- | --- |
+| [ysp_protocol](../packages/ysp_protocol/) | 源清单、仓库索引、分页、播放流、校验和错误类型 | 无 |
+| [ysp_proxy](../packages/ysp_proxy/) | 本地 HTTP 服务、Range 请求、媒体转发和资源解密 | `ysp_protocol` |
+| [ysp_engine](../packages/ysp_engine/) | 执行视频源、同步仓库、管理下载和 DLNA 投屏 | `ysp_protocol`、`ysp_proxy` |
+| [app](../app/lib/) | Riverpod 依赖组装、页面、QuickJS-NG 运行环境、播放与持久化 | 上述三个包 |
 
-```text
-yuansp/
-├── packages/
-│   ├── ysp_protocol/          # 第 1 层：YSP-v2 开放源协议模型、SemVer、错误码与校验器
-│   ├── ysp_proxy/             # 第 2 层：纯 Dart 本地 HTTP Range 206 代理与 Isolate 解密器
-│   └── ysp_engine/            # 第 3 层：五轨源执行服务契约、GitHub 仓库调度、离线下载与 DLNA 投屏
-├── app/                       # 第 4 层：Flutter 五端主应用（Android / iOS / iPadOS / macOS / Windows）
-├── sources/                   # 开放源标准 JSON Schema、6+1 合规示例源与索引校验脚本
-├── web/                       # 零后端静态 Web 官网、源商店浏览器、可视化源工坊与布局预览
-├── server/
-│   └── cf-github-proxy/       # 可选 Cloudflare Worker GitHub 白名单边缘加速模板
-├── docs/                      # 全套工程与协议中文文档
-└── .github/workflows/         # CI 校验、多端打包与发版（ci.yml）及 Pages 部署（pages.yml）
-```
+[sources](../sources/) 保存 Schema、示例和索引生成器。[web](../web/) 构建独立静态网站和源工坊。[可选 Worker](../server/cf-github-proxy/README.md) 可转发公开 GitHub 资源。运行客户端和局域网控制台都无需部署这些服务。
 
-### 包间依赖流向（单向无环）
+## 从选源到播放
 
-```text
-  [sources / web]  ──(开放 JSON / 深链 yuansp://)──▶  [app (Flutter UI + Riverpod + Drift)]
-                                                          │
-                       ┌──────────────────────────────────┼──────────────────────────────────┐
-                       ▼                                  ▼                                  ▼
-                [ysp_engine]                       [ysp_proxy]                        [ysp_protocol]
-            (执行/下载/GitHub/DLNA)             (Range 206 / 解密)                  (模型 / 校验 / 错误码)
-                       │                                  │                                  ▲
-                       └──────────────┬───────────────────┘                                  │
-                                      └──────────────────────────────────────────────────────┘
-```
+1. [启动入口](../app/lib/main.dart)读取设置并启动本地媒体服务。[Riverpod 提供者](../app/lib/core/providers/app_providers.dart)把数据库、执行服务和平台实现提供给页面。
+2. [本地首页](../app/lib/features/local/presentation/local_player_home_page.dart)通过[设备存储服务](../app/lib/core/storage/device_storage_service.dart)读取文件。视频源从[视频源页](../app/lib/features/sources/presentation/sources_hub_page.dart)添加，订阅仓库则由[仓库服务](../packages/ysp_engine/lib/src/services/github_repo_service_impl.dart)解析索引、下载清单并核验摘要。
+3. [执行器](../packages/ysp_engine/lib/src/executors/)将片单、CMS、声明式规则和脚本的结果转换为 `CategoryTab`、`ContentPage`、`VideoDetail` 等协议对象。[网络媒体库执行器](../packages/ysp_engine/lib/src/executors/network_media_source_executor.dart)处理 WebDAV、Emby、Jellyfin、Plex、FTP 等连接。SMB 入口需要配套的 WebDAV 地址来列出媒体。
+4. [详情页](../app/lib/features/player/presentation/video_detail_player_page.dart)选择线路和剧集，读取已有的 `PlayableStream` 或请求执行器解析。媒体可直接播放，也可通过代理附加请求头、处理分片或读取缓存。[播放器组件](../app/lib/features/player/widgets/ysp_player_surface.dart)处理手势、快捷键与播放控制。客户端集成了 `video_player` 和 `media_kit`（libmpv）。
+5. 观看记录保存作品、线路、剧集与播放位置。排查续播问题时，先检查源更新前后的作品 ID、剧集 ID 和线路顺序，再检查进度写入和恢复。
 
-- `ysp_protocol` 仅依赖标准 `crypto` 与 `meta`，无任何 Flutter UI 或平台通道依赖，可在纯 Dart CLI、单元测试与服务端工具链中独立运行。
-- `ysp_proxy` 依赖 `ysp_protocol`，屏蔽底层 `HttpServer` 回环转发与 `MediaDecryptSpec` 字节解密。
-- `ysp_engine` 依赖 `ysp_protocol` 与 `ysp_proxy`，向上层 `app` 暴露统一的 `SourceExecutionService`、`GitHubRepoService`、`OfflineDownloadService`、`DlnaCastService` 与 `JsRuntimeBridge` 抽象契约。
-- `app` 通过 `app_providers.dart` 中的 Riverpod `Provider` 组装具体实现（`flutter_js` 运行时、`AppDatabase` 持久化、`media_kit` 播放器等）。
+## 局域网控制台与媒体代理
 
----
+[LocalMediaProxyServer](../packages/ysp_proxy/lib/src/local_media_proxy_server.dart) 提供本地文件和上游媒体两类访问路径。`buildLocalFileUrl` 用于已注册的文件，支持按字节范围读取。`buildReverseProxyUrl` 用于转发上游请求，可处理请求头和 HLS 播放列表中的资源地址。分享日志时请移除含凭据的地址与请求头。
 
-## 2. 本地 HTTP Range 媒体代理网关原理（`ysp_proxy`）
+[应用外壳](../app/lib/app/app.dart)通过 `lanWebConsoleProvider` 接入[控制台请求处理器](../app/lib/core/lan/lan_web_console_handler.dart)。浏览器加载[内嵌页面](../app/lib/core/lan/lan_web_console_html.dart)，向同一客户端请求分类、搜索结果、详情和剧集，播放时同步观看进度。修改此页面后需重启或重新构建客户端，部署 GitHub Pages 不会更新它。
 
-在传统播放器中，直接把远程地址喂给底层解码器会面临三大难题：**自定义请求头丢失（Referer/Cookie 导致 403）**、**分片或图片字节被轻微加密**、**离线缓存 M3U8 无法直接离线起播**。`LocalMediaProxyServer` 通过在 `127.0.0.1:<随机空闲端口>` 启动轻量级本地回环网关解决上述问题：
+- 应用启动时优先使用 `8801`，实际地址以设置页为准。共享默认开启，服务尝试监听 `0.0.0.0`。关闭后仅监听本机回环地址。
+- 控制台只列出已启用且未隐藏的源。临时显示隐藏源只影响客户端界面。请仅在可信网络开启共享，操作与排错见[局域网控制台](USER_GUIDE.md#局域网控制台)。
 
-1. **静态离线托管与 Range 206 支持（`buildLocalFileUrl` / `registerLocalFile`）**：
-   - 离线下载完成后，MP4 或本地化重写后的 `.m3u8` 与 `.ts` 分片存放在沙箱目录，代理服务端解析请求头 `Range: bytes=start-end`，精确返回 `206 Partial Content`、`Content-Range` 与 `Accept-Ranges: bytes`。
-   - 让 `media_kit`（libmpv）在拖拽进度条时无需重新缓冲全片，实现本地零延迟快进退。
-2. **动态反向代理与实时解密（`buildReverseProxyUrl`）**：
-   - 将上游真实 URL、所需 `headers` 与 `MediaDecryptSpec`（`none` / `xor` / `aesCbc` / `aesEcb`）编码为本地回环路由（`http://127.0.0.1:<port>/proxy?...`）。
-   - 当媒体字节流经代理时，通过 `MediaDecryptor.decryptBytes()` 在后台 Dart Isolate 中执行高吞吐量解密（支持 `headerMagicCheck` 自动识别已是明文 PNG/JPG/GIF/WEBP 的资源跳过重复处理），避免阻塞 UI 主线程。
-3. **HLS 密钥与分片重写**：
-   - 支持本地托管解密后的 `EXT-X-KEY` 与重写的相对分片链接，同时在 `App` 生命周期退出时调用 `cleanupTempFiles()` / `dispose()` 释放端口与临时文件。
+## 布局与数据存储
 
----
+源用 `layoutHint` 表达内容布局。[响应式断点](../app/lib/shared/widgets/responsive_breakpoints.dart)按可用宽度区分小于 600、600 至不足 1100、1100 及以上三个区间，单位为 Flutter 逻辑像素。列数还会随可用空间变化。
 
-## 3. 多端响应式断点与语义化布局映射规范
+[AppDatabase](../app/lib/core/database/app_database.dart) 用 Drift 管理 SQLite。修改表结构时请同步检查迁移和[代码生成步骤](../app/README.md#检查与测试)。
 
-YSP-v2 彻底移除了旧版由数据源硬编码卡片宽高、边距、字体大小等 24 项像素级字段的做法，改由数据源声明 **7 种语义化布局提示（`LayoutHint`）**，再由客户端依据当前视口宽度动态映射：
+| 表 | 主键 | 主要数据 |
+| --- | --- | --- |
+| `SubscribedRepos` | `url` | 仓库信息、镜像、同步时间 |
+| `InstalledSources` | `id` | 完整清单、版本、来源、启用与隐藏状态、排序 |
+| `WatchHistories` | `sourceId::videoId` | 线路、剧集、进度与时长，时间单位为毫秒 |
+| `Favorites` | `sourceId::videoId` | 作品信息、置顶状态与收藏时间 |
+| `SearchHistories` | `keyword` | 关键词和搜索时间 |
+| `DownloadRecords` | `taskId` | 剧集、本地路径、下载进度、分片和错误信息 |
+| `SourceKvEntries` | `sourceId::key` | 按视频源隔离的键值数据 |
 
-| 屏幕宽度断点 | 设备形态 | 导航外壳形态 | `posterGrid` 列数 | `landscapeGrid` 列数 | `waterfall` 列数 | `bannerCarousel` 视野 |
-| :--- | :--- | :--- | :---: | :---: | :---: | :--- |
-| `< 600 px` | 手机竖屏 | 底部导航栏 `NavigationBar` | 2 列（2:3） | 1 列（16:9） | 2 列 | 单卡焦点轮播 |
-| `600 ~ 1024 px` | 平板 / 折叠屏 / iPad | 侧边 `NavigationRail` | 4 列（2:3） | 2 列（16:9） | 3 列 | 宽幅焦点卡片 |
-| `>= 1024 px` | macOS / Windows 桌面宽屏 | 固定展开侧边栏 + 顶部快捷搜索 | 6 列（2:3） | 4 列（16:9） | 4 列 | 双卡并排焦距视图 |
-
-其余布局提示跨端自适应规则：
-- `horizontalRail`：横向单行可滚动推荐栏，移动端卡片定宽紧凑排布，桌面端展示更多可见卡片并支持鼠标滚轮/拖拽。
-- `shortFeed`：首页列表以 9:16 竖卡展示创作者与点赞热度，点击直接进入全屏上下滑沉浸流；桌面端配合上下方向键与空格键控制播放。
-- `compactList`：手机端与平板端采用单列左图右文高密度列表，桌面端自动扩展为双列网格。
-
----
-
-## 4. 本地 SQLite 数据模型（Drift Schema v1）
-
-`app/lib/core/database/app_database.dart` 基于 `drift` + `drift_flutter` 维护 7 张本地持久化数据表，全部存储在设备本地，不向任何外部服务器上报：
-
-| 数据表名（Dart 类） | 主键（Primary Key） | 核心字段说明 |
-| :--- | :--- | :--- |
-| `SubscribedRepos` | `url` | `repoId`、`name`、`description`、`mirrorsJson`、`sourceCount`、`enabled`、`lastSyncedAt` |
-| `InstalledSources` | `id` | `name`、`version`、`engineType`、`manifestJson`、`repoUrl`、`sha256`、`enabled`、`isHidden`、`sortOrder`、`installedAt`、`updatedAt` |
-| `WatchHistories` | `id` (`sourceId::videoId`) | `sourceId`、`videoId`、`title`、`coverUrl`、`episodeId`、`episodeTitle`、`routeIndex`、`positionMs`、`durationMs`、`isShortVideo`、`extraJson`、`updatedAt` |
-| `Favorites` | `id` (`sourceId::videoId`) | `sourceId`、`videoId`、`title`、`coverUrl`、`subtitle`、`score`、`isShortVideo`、`pinned`、`extraJson`、`createdAt` |
-| `SearchHistories` | `keyword` | `keyword`、`searchedAt` |
-| `DownloadRecords` | `taskId` | `sourceId`、`videoId`、`episodeId`、`title`、`episodeTitle`、`coverUrl`、`sourceUrl`、`localPath`、`status`、`progress`、`downloadedBytes`、`totalBytes`、`totalSegments`、`completedSegments`、`errorMessage`、`createdAt`、`updatedAt` |
-| `SourceKvEntries` | `cacheKey` (`sourceId::key`) | `sourceId`、`entryKey`、`entryValue`、`updatedAt`（删除源时在事务中自动级联清理） |
-
-此外，应用偏好设置（主题模式、长按快进倍率、滑屏灵敏度、跳过片头片尾秒数、弹幕字号/透明度/区域、最大并发下载数、GitHub 首选镜像前缀等）由 `AppSettingsNotifier` 持久化于 `SharedPreferences`（键名 `yuansp_app_settings_v2`），其中的私密源临时解锁状态 `showHiddenSources` 仅保存在内存态，每次重启自动恢复隐藏。
-
----
-
-## 5. 与旧版传统架构的全面对比
-
-| 维度 | 旧版安卓传统方案 | 猿视频 YSP-v2 现代全平台架构 |
-| :--- | :--- | :--- |
-| **端覆盖能力** | 仅支持 Android 单端原生 | 一套 Flutter 代码覆盖 Android / iOS / iPadOS / macOS / Windows 五端 |
-| **数据源生态** | 依赖固定私有站点后台推送脚本与升级包 | 纯粹零私服设计，基于 GitHub 仓库 + SHA-256 哈希核验 + 镜像容灾 |
-| **源协议形态** | 强制编写包含 19 个同步函数的 JS 脚本 | 五轨引擎分级适配：Catalog 零代码 / MacCMS v10 / Rule 声明式 / 异步 JS / Legacy v1 兼容 |
-| **JS 运行模型** | 主线程同步阻塞网络请求，容易引发 ANR 卡顿 | QuickJS / JSC 异步 Promise 沙盒（`httpGet` / `httpRace` / `crypto` / 隔离 KV） |
-| **媒体解密方式** | 每张图片或分片逐字节回调 JS 钩子，性能损耗巨大 | 声明式 `MediaDecryptSpec`，在本地代理层后台 Isolate 原生批量高速解密 |
-| **大屏投屏能力** | 绑定闭源商业投屏 SDK（含体积膨胀与隐私风险） | 纯 Dart 实现的开源 SSDP + UPnP AVTransport DLNA 投屏控制服务 |
-| **UI 排版控制** | 源脚本返回 24 项像素级颜色与边距参数 | 仅需声明 7 种语义化 `LayoutHint`，客户端五端按断点自适应渲染 |
+[应用设置](../app/lib/core/settings/app_settings.dart)通过 SharedPreferences 保存，键名为 `yuansp_app_settings_v2`。临时显示隐藏源的 `showHiddenSources` 只保留在内存中。[备份服务](../app/lib/core/backup/backup_restore_service.dart)导出设置、订阅、已安装源、收藏与观看记录，移除设置中的 GitHub 令牌。媒体文件和缓存需另行保管。

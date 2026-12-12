@@ -1,12 +1,12 @@
 {
   "id": "demo.public.streams",
   "name": "公开 HLS / DASH 实验频道",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "protocolVersion": "2.0",
   "author": "yuansp",
   "description": "汇集 Apple、Mux 与 Shaka 官方公开自适应测试频道（HLS / fMP4 / MPEG-DASH），用于验证紧凑列表与横屏网格排版、直播/轮播多线路切换及代理网关兼容性。",
   "icon": "https://download.blender.org/demo/movies/gallery/drive.jpg",
-  "homepage": "https://github.com/ctop007/yuansp",
+  "homepage": "https://github.com/firmianaQ/yuansp",
   "tags": [
     "测试频道",
     "HLS",

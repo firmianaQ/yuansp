@@ -1,214 +1,116 @@
-# YSP-v2 视频源编写实战与调试排错教程
+# 编写第一个 YSP-v2 视频源
 
-本指南从零开始，带您手把手编写 **Catalog 片单源**、**MacCMS v10 采集源**、**Rule 声明式抓取源** 以及 **YSP-v2 异步 JS 沙盒脚本源**，并介绍如何在 Web 源工坊与猿视频客户端中调试排错。
+[文档目录](README.md) · [协议字段](PROTOCOL_V2.md) · [仓库分发](GITHUB_DISTRIBUTION.md) · [AI 写源工具](../skills/yuansp-source-authoring/README.md)
 
-> **合规提醒**：编写与分享任何源时请务必遵守所在国家/地区法律法规，仅引用合法公开授权流或自建媒体库。以下实战示例均采用国际开源电影测试流或无害占位域名 `https://example-cms.org`、`https://example-site.org`。
+如果只是连接 WebDAV、Emby、Jellyfin 或 Plex，可以直接在客户端[添加个人媒体库](USER_GUIDE.md#视频源)。需要分享自有片单或接入获授权的接口时，再编写视频源。以下示例中的 `example.org` 是占位域名，试播前请替换为自己的媒体地址。
 
----
+## 选择引擎
 
-## 0. 如何选择正确的引擎类型？
+| 已有数据 | `engineType` | 参考资料 |
+| --- | --- | --- |
+| 固定片单、远程 JSON 或 M3U | `catalog` | [电影片单](../sources/demos/blender-open-movies.ysp.json)、[测试频道](../sources/demos/iptv-sample.ysp.json)、[短视频](../sources/demos/open-shorts-feed.ysp.json) |
+| 自建 MacCMS v10 服务 | `cms` | [CMS 模板](../sources/demos/maccms-v10-template.ysp.json) |
+| 结构稳定的 JSON 或 HTML 页面 | `rule` | [声明式规则模板](../sources/demos/declarative-rule-template.ysp.json) |
+| 多步接口调用或自定义数据转换 | `js` | [脚本接口](#编写-js-源) |
+| 维护旧版模块 | `legacyJsV1` | [旧脚本示例](../sources/demos/legacy-v1-compat-sample.js)、[迁移对照](PROTOCOL_V2.md#从旧版脚本迁移) |
 
-1. **手里只有几个直链电影、公开直播频道或 M3U 文件**：选 `catalog`（零代码，直接写 JSON 或指向 `.m3u` URL）。
-2. **目标站点提供了标准苹果 CMS v10 采集 JSON 接口**：选 `cms`（只需填 `apiBase`）。
-3. **需要从网页 HTML 或非标准 JSON 接口抓取内容，但不想维护 JS 代码**：选 `rule`（CSS / JSONPath / Regex 纯配置化提取）。
-4. **网站存在复杂签名算法、多路竞速或加密接口**：选 `js`（QuickJS / JSC 异步沙盒脚本）。
+## 创建单片片单
 
----
-
-## 1. 实战一：编写 Catalog 零代码片单源
-
-新建文件 `my-cinema.ysp.json`，放入公开开源电影条目（支持点击直接播放与多线路详情）：
+把下面的 JSON 保存为 UTF-8 编码的 `my-library.ysp.json`。将 `playStream.url` 换成设备能访问的 MP4 文件地址。`config.items` 中的每个对象对应一张卡片。
 
 ```json
 {
-  "id": "demo.my.cinema",
-  "name": "我的开源家庭影院",
+  "id": "example.library",
+  "name": "我的旅行片单",
   "version": "1.0.0",
   "protocolVersion": "2.0",
-  "author": "your-name",
-  "description": "演示纯 JSON 零代码编写多分类、多线路开源片单源。",
-  "tags": ["开源", "测试流"],
-  "nsfw": false,
   "engineType": "catalog",
-  "capabilities": ["home", "search", "detail", "play", "download"],
+  "capabilities": ["home", "search", "detail", "play"],
   "config": {
-    "sections": [
+    "items": [
       {
-        "id": "open_movies",
-        "title": "精选开源电影",
-        "layoutHint": "posterGrid",
-        "items": [
-          {
-            "id": "bbb",
-            "sourceId": "demo.my.cinema",
-            "title": "大雄兔 Big Buck Bunny",
-            "subtitle": "HLS + MP4 双线路",
-            "cover": {
-              "url": "https://peach.blender.org/wp-content/uploads/title_anouncement.jpg"
-            },
-            "badge": "1080P",
-            "score": "9.6",
-            "detailTarget": {
-              "type": "detail",
-              "id": "bbb",
-              "title": "大雄兔 Big Buck Bunny"
-            }
-          }
-        ]
+        "id": "trip-001",
+        "sourceId": "example.library",
+        "title": "湖边日出",
+        "playStream": {
+          "url": "https://example.org/media/sunrise.mp4",
+          "format": "mp4"
+        }
       }
-    ],
-    "details": {
-      "bbb": {
-        "id": "bbb",
-        "sourceId": "demo.my.cinema",
-        "title": "大雄兔 Big Buck Bunny",
-        "cover": {
-          "url": "https://peach.blender.org/wp-content/uploads/title_anouncement.jpg"
-        },
-        "summary": "Blender Foundation CC-BY 开源动画短片。",
-        "routes": [
-          {
-            "id": "hls_line",
-            "name": "Mux HLS 自适应",
-            "episodes": [
-              {
-                "id": "bbb_hls",
-                "title": "正片（HLS）",
-                "index": 0,
-                "stream": {
-                  "url": "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
-                  "format": "hls",
-                  "quality": "1080P"
-                }
-              }
-            ]
-          },
-          {
-            "id": "mp4_line",
-            "name": "W3C MP4 直连",
-            "episodes": [
-              {
-                "id": "bbb_mp4",
-                "title": "正片（MP4）",
-                "index": 0,
-                "stream": {
-                  "url": "https://media.w3.org/2010/05/bunny/movie.mp4",
-                  "format": "mp4",
-                  "quality": "720P"
-                }
-              }
-            ]
-          }
-        ]
-      }
-    }
+    ]
   }
 }
 ```
 
-> 若已有现成远程 `.m3u` 或 `.json` 清单，只需简化为：
-> `"config": { "m3uUrl": "https://example-site.org/playlist.m3u" }`
+1. 打开客户端「视频源」→「高级扩展」→「JSON 解析」→「从本地选择文件」，选中清单。点「试运行」检查结果，再点「确认添加」。
+2. 切换到「我的旅行片单」，搜索「日出」，打开详情并播放。增加影片时，为每个条目分配不同的 `id`。更新标题或播放链接时保留原来的 `id`，便于关联收藏和观看历史。
+3. 需要分类时可使用 `config.tabs` 和 `config.sections`。多线路和选集参照[电影片单中的详情配置](../sources/demos/blender-open-movies.ysp.json)。已有远程片单时，改用 `config.catalogUrl` 指向 JSON，或用 `config.m3uUrl` 指向 M3U 列表。
 
----
+## 接入 CMS 或声明式规则
 
-## 2. 实战二：编写 MacCMS v10 采集源
-
-只需明确接口基础路径 `apiBase`，并按需过滤不需要的线路名称：
+对于自建 MacCMS v10 服务，先把 `config.apiBase` 指向实际的采集接口。用能命中的关键词检查搜索，再核实详情里的线路和集数。
 
 ```json
 {
-  "id": "example.maccms.vod",
-  "name": "示例站点（MacCMS v10）",
+  "id": "example.cms",
+  "name": "我的媒体站",
   "version": "1.0.0",
-  "protocolVersion": "2.0",
-  "author": "your-name",
-  "description": "对接自有合规苹果 CMS v10 API 接口。",
-  "nsfw": false,
   "engineType": "cms",
-  "capabilities": ["home", "search", "filter", "detail", "play"],
+  "capabilities": ["home", "search", "detail", "play"],
   "config": {
-    "apiBase": "https://example-cms.org/api.php/provide/vod/",
-    "defaultParams": { "ac": "detail" },
-    "searchSupport": true,
-    "timeoutMs": 15000,
-    "userAgent": "YuanSP/2.0",
-    "routeFilter": {
-      "preferHls": true,
-      "exclude": ["无效外链"]
-    }
+    "apiBase": "https://example.org/api.php/provide/vod/"
   }
 }
 ```
 
----
+使用 `rule` 时，从[完整规则模板](../sources/demos/declarative-rule-template.ysp.json)复制一份，替换源标识、站点地址和请求头。按以下顺序逐项验证，避免列表为空时同时排查详情和播放。
 
-## 3. 实战三：编写声明式 Rule 抓取源
+1. 在 `config.home` 或 `config.search` 里设置 `request`，用 `list` 选出条目集合。如果响应是包含 `items` 数组的 JSON 对象，可从 `jsonpath` 和 `$.items[*]` 开始。
+2. 在 `fields` 中相对于单个条目映射 `id`、`title`、`cover`。HTML 使用 `css` 选择器和 `attr` 读取属性，需要截取文本时再补充 `regex`。
+3. 将列表中的作品 ID 传给详情请求，核对 `routes` 和 `episodes`。用两部不同作品验证详情不会串片，再测试第二页、空结果和最后一页。
 
-声明式规则支持三类提取器任意混搭：
-- `jsonpath`：适用于 JSON 接口（如 `$.data.list[*]`）
-- `css`：适用于 HTML 文档（通过 `selector` 定位节点、`attr` 取属性，可选再叠加 `regex` 裁剪）
-- `regex`：适用于提取内嵌 JSON 变量或脚本文本
+## 编写 JS 源
 
-常见模板片段（完整可参考 `sources/demos/declarative-rule-template.ysp.json`）：
+设置 `engineType` 为 `js`。把脚本作为 JSON 字符串写入 `scriptCode`，或在 `scriptUrl` 中提供自己维护的脚本地址。内联脚本可随清单一起校验摘要。客户端使用 QuickJS-NG，不要依赖浏览器 DOM 或 Node.js 模块。
 
-```json
-"home": {
-  "request": { "url": "https://example-site.org/api/home", "method": "GET" },
-  "layoutHint": "posterGrid",
-  "list": { "mode": "jsonpath", "selector": "$.items[*]" },
-  "fields": {
-    "id": { "mode": "jsonpath", "selector": "$.id" },
-    "title": { "mode": "jsonpath", "selector": "$.title" },
-    "cover": { "mode": "jsonpath", "selector": "$.poster" }
-  },
-  "decrypt": {
-    "algorithm": "xor",
-    "key": "your-xor-key",
-    "byteLength": 64,
-    "headerMagicCheck": true
-  }
+[脚本执行器](../packages/ysp_engine/lib/src/executors/script_js_executor.dart)按以下名称调用全局函数。`targetJson` 和 `filtersJson` 是 JSON 字符串，使用 `JSON.parse` 后再读取字段。页码从 1 开始。返回普通数组或对象，异步操作可使用 `async` / `await`。
+
+| 全局函数 | 返回值 |
+| --- | --- |
+| `getHomeTabs()` | `CategoryTab[]`，每个分类提供可继续请求的 `target` |
+| `getSectionPage(targetJson, page, pageSize, filtersJson)` | `ContentPage`，条目放在 `sections[].items` 中 |
+| `search(keyword, page, filtersJson)` | `ContentPage`，空结果也返回分页对象 |
+| `getVideoDetail(targetJson)` | `VideoDetail`，剧集放在 `routes[].episodes` 中 |
+| `resolvePlayStream(episodeId, existingJson)` | `PlayableStream`，其中 `existingJson` 是已有流的 JSON 字符串或 `null` |
+| `getCreatorProfile(creatorId)` | 可选的 `CreatorProfile` |
+
+[JS 片单模板](../sources/demos/script-js-v2-template.ysp.json)用内联数据演示前五个入口。试运行时可搜索「大雄兔」，打开详情并选择「正片」。封面和视频需要联网。改写模板时请更换清单 `id`，并保持条目、详情与剧集之间的标识对应。
+
+下面的片段演示分类与详情请求。它假设接口直接返回符合协议的 `VideoDetail` 对象，完整脚本还须实现所用的其他入口。
+
+```js
+async function getHomeTabs() {
+  return [{ id: 'trips', title: '旅行', target: { type: 'category', id: 'trips' } }];
+}
+
+async function getVideoDetail(targetJson) {
+  const { id } = JSON.parse(targetJson);
+  const url = 'https://example.org/api/videos/' + encodeURIComponent(id);
+  const response = await ysp.httpGet(url, { Accept: 'application/json' });
+  if (response.statusCode !== 200) throw new Error('HTTP ' + response.statusCode);
+  return JSON.parse(response.body);
 }
 ```
 
-> **提示**：开启 `headerMagicCheck: true` 后，即使某些旧图已换成明文 PNG/JPG，本地代理也会自动跳过解密直接透传，防止图片花屏。
+`ysp.httpGet(url, headers)`、`ysp.httpPostJson(url, body, headers)` 和 `ysp.httpPostForm(url, form, headers)` 返回包含 `statusCode`、`body` 的响应对象。`ysp.httpRace(urls, headers)` 返回选中的地址。`ysp.kvGet(key)` 和 `ysp.kvSet(key, value)` 用于按源保存字符串。请勿把私人令牌写入公开脚本。
 
----
+## 验证与排错
 
-## 4. 实战四：编写 YSP-v2 异步 JS 沙盒脚本源
-
-YSP-v2 沙盒注入了全局 `ysp` 异步宿主对象，彻底替代旧版阻塞同步调用：
-- `await ysp.httpGet(url, options)`：发起 HTTP GET 请求，返回响应文本。
-- `await ysp.httpPost(url, body, options)`：发起 HTTP POST 请求。
-- `await ysp.httpRace(urls, options)`：同时竞速请求多个镜像/CDN URL，谁先成功返回谁。
-- `await ysp.crypto.md5 / sha256 / aesDecrypt`：在原生层高速计算摘要或对称解密。
-- `await ysp.kvGet(key)` / `await ysp.kvSet(key, value)`：按当前 `sourceId` 隔离存储 Cookie、Token 等状态。
-
-标准导出函数签名（所有函数均为 `async`）：
-1. `loadHomeTabs()` -> 返回 `CategoryTab[]`
-2. `loadSectionPage(target, page, pageSize, filters)` -> 返回 `ContentPage`
-3. `search(keyword, page, filters)` -> 返回 `ContentPage`
-4. `loadVideoDetail(target)` -> 返回 `VideoDetail`
-5. `resolvePlayStream(episodeId, existing)` -> 返回 `PlayableStream`
-6. `loadCreatorProfile(creatorId)` -> 返回 `CreatorProfile`（可选）
-7. `loadDanmaku(url)` -> 返回 `DanmakuItem[]`（可选）
-
-完整实战模板请直接查阅 [script-js-v2-template.ysp.json](../sources/demos/script-js-v2-template.ysp.json)。
-
----
-
-## 5. IDE 智能提示与四步排错指南
-
-### 5.1 在 VS Code 中启用 Schema 自动补全与错误红线
-
-在您的 `.ysp.json` 文件首层添加 `$schema` 指向 `sources/schema/source.schema.json`，或直接将该文件放在含 `sources/schema/` 的工作区内，即可在编辑时获得字段说明与枚举提示。
-
-### 5.2 调试排错工作流
-
-1. **Web 在线源工坊实时核验**：打开 `web/` 静态站点的 **YSP-v2 源工坊**，将 JSON 粘贴到右侧编辑器，立即检出 `id` 正则、SemVer、`engineType` 必填配置等错误。
-2. **CLI 索引自检**：将源放入仓库 `demos/` 后运行 `cd sources && node tools/build_registry.mjs`，工具会校验嵌套 URL 与合规红线。
-3. **客户端免保存沙盒试运行**：在猿视频 App 内打开「源编辑器 -> 免保存试运行」，无需污染本地源列表即可直接预览首页卡片与详情播放效果。
-4. **查看 `SourceLogs` 实时日志与错误码**：
-   - `networkTimeout`：检查站点连通性、适当增大 `timeoutMs` 或测试 `ysp.httpRace`。
-   - `checksumMismatch`：远程仓库修改了 `.ysp.json` 但未重新运行 `build_registry.mjs` 更新 `index.json` 的 `sha256`。
-   - `parseError`：核对 CSS Selector 或 JSONPath 表达式，检查站点是否需要补充 `headers.Referer` / `User-Agent`。
-   - `scriptTimeout`：排查 JS 脚本中是否存在死循环或未 `await` 的递归调用。
+| 检查内容 | 操作 |
+| --- | --- |
+| 清单格式 | 在编辑器中关联[源清单 Schema](../sources/schema/source.schema.json)。准备入库时按[索引说明](GITHUB_DISTRIBUTION.md#生成与校验索引)生成并核验 |
+| 内联 JS | 使用[验证脚本](../skills/yuansp-source-authoring/README.md#验证内联脚本)测试分类、列表、封面、搜索、详情和首集地址。脚本会联网 |
+| 客户端播放 | 用「试运行」和实际播放验证分页、搜索、换集、拖动和续播。出现异常时查看「设置」→「运行日志」 |
+| `parseError` 或空列表 | 检查接口响应是否仍为预期格式，核对选择器、字段大小写与 `sections[].items` |
+| `scriptError` 或 `scriptTimeout` | 核对全局函数名、字符串参数解析、异步请求及循环退出条件 |
+| `checksumMismatch` | 检查已发布的清单字节、索引版本和中间缓存是否一致 |

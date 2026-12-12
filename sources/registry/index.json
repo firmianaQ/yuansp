@@ -1,10 +1,10 @@
 {
   "id": "yuansp.official.demos",
-  "name": "猿视频官方开源示例与模板源仓库",
-  "description": "100% 合规开源示例片单（Blender 开放电影、CC0 短视频流、公开 HLS/DASH 测试频道）与 MacCMS v10 / 声明式规则 / JS 沙盒标准模板，由构建工具自动校验并计算 SHA-256 摘要。",
+  "name": "猿视频示例与模板",
+  "description": "包含开放电影、短视频和公开 HLS / DASH 测试流，以及 MacCMS、声明式规则和 JavaScript 模板。",
   "author": "yuansp",
-  "homepage": "https://github.com/ctop007/yuansp",
-  "updatedAt": "2026-12-09T15:11:44.450Z",
+  "homepage": "https://github.com/firmianaQ/yuansp",
+  "updatedAt": "2026-12-12T12:12:06.588Z",
   "mirrors": [
     "https://mirror.ghproxy.com/",
     "https://ghfast.top/"
@@ -13,12 +13,12 @@
     {
       "id": "demo.blender.cinema",
       "name": "Blender 开源影院",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "engineType": "catalog",
       "url": "demos/blender-open-movies.ysp.json",
-      "sha256": "9b33d6bb0e6c82eeed2de2f4e16c4b21431b66881320d13c275dbe478faf5abc",
+      "sha256": "ab2a984aedb43674d89e62daec4762826b56c4d61d5af63ac4c6b105f5a90564",
       "icon": "https://peach.blender.org/wp-content/uploads/bbb-splash.png",
-      "description": "精选 Blender Foundation 官方 CC-BY 开源电影与多码率实验短片（含 Big Buck Bunny、Sintel、Tears of Steel、Elephants Dream），支持多线路切换、多清晰度、多集分段（正片与花絮）、外挂双语字幕与示例弹幕，全部直链实时可播。",
+      "description": "精选 Blender Foundation 官方 CC-BY 开源电影与多码率实验短片（含 Big Buck Bunny、Sintel、Tears of Steel、Elephants Dream），支持多线路切换、多清晰度、多集分段（正片与花絮）、外挂双语字幕与示例弹幕。",
       "tags": [
         "开源电影",
         "高清长片",
@@ -40,11 +40,11 @@
     {
       "id": "template.declarative.rule",
       "name": "声明式网页抓取规则模板",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "engineType": "rule",
       "url": "demos/declarative-rule-template.ysp.json",
-      "sha256": "da5a21c2ea14abb21e61ba241bec040d858da68611112bd9089a77b4f280ddc0",
-      "description": "YSP-v2 声明式规则引擎完整模板，演示如何无需编写 JS 代码，通过 CSS Selector、JSONPath、Regex 与原生 Isolate 解密管线完成列表、筛选、搜索、详情与播放解析。请将 https://example-site.org 替换为目标合规站点地址。",
+      "sha256": "faf4ad648cb39e4931fc4c63fcf07f8c6554649ae463938e8e985884619f6ff5",
+      "description": "演示如何用声明式规则解析视频列表与详情。使用前请将 https://example-site.org 替换为获授权的站点地址，并调整解析规则。",
       "tags": [
         "模板",
         "声明式规则",
@@ -64,10 +64,10 @@
     {
       "id": "demo.public.streams",
       "name": "公开 HLS / DASH 实验频道",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "engineType": "catalog",
       "url": "demos/iptv-sample.ysp.json",
-      "sha256": "93b481ca1aa412ca11b2fb1a6d0dce2b10773637a23defb22a521ae8edc91372",
+      "sha256": "f8c72cbfc24f8553849cc4d3877d8738bb143a5ab38becd3d559a2dc68439d6e",
       "icon": "https://download.blender.org/demo/movies/gallery/drive.jpg",
       "description": "汇集 Apple、Mux 与 Shaka 官方公开自适应测试频道（HLS / fMP4 / MPEG-DASH），用于验证紧凑列表与横屏网格排版、直播/轮播多线路切换及代理网关兼容性。",
       "tags": [
@@ -87,10 +87,10 @@
     {
       "id": "template.maccms.v10",
       "name": "MacCMS v10 采集接口模板",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "engineType": "cms",
       "url": "demos/maccms-v10-template.ysp.json",
-      "sha256": "5368dfee80a2ec5fc2cad5f150d00cc8ea8cdac088cfaa810d53b037a3a6c3e5",
+      "sha256": "2302b4721743b17a5503cd7409576434901873c2d865d2eb681339777a99c1c0",
       "description": "标准苹果 CMS（MacCMS v10）JSON 采集接口声明式模板。使用前请将 config.apiBase 中的占位域名 https://example-cms.org 替换为您自行搭建或合法授权的站点接口地址。",
       "tags": [
         "模板",
@@ -110,10 +110,10 @@
     {
       "id": "demo.open.shorts",
       "name": "开源沉浸短视频流",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "engineType": "catalog",
       "url": "demos/open-shorts-feed.ysp.json",
-      "sha256": "677a3e66f087f47637b15ec7b3c138865f2aa2d6233081e4f39f6e3bbc153f64",
+      "sha256": "cc4a644bdf4e6aa82eff77b2f5febc527f236efca0d20c19235977d87e151c7f",
       "icon": "https://media.w3.org/2010/05/bunny/poster.png",
       "description": "演示猿视频抖音式上下滑沉浸短视频流与自适应瀑布流（shortFeed / waterfall）排版效果，附带创作者主页联动、可点击标签及真实公开短视频测试流。",
       "tags": [
@@ -135,26 +135,23 @@
     },
     {
       "id": "template.js.v2",
-      "name": "YSP-v2 JS 沙盒脚本源模板",
-      "version": "2.0.0",
+      "name": "JavaScript 片单模板",
+      "version": "2.0.1",
       "engineType": "js",
       "url": "demos/script-js-v2-template.ysp.json",
-      "sha256": "05b6793675b550d0e4eb3a356f43bf313b01a963f9fda0a5a9766cad1d2d1b7f",
-      "description": "YSP-v2 JavaScript 沙盒脚本引擎完整开发模板，示范异步 ysp.httpGet、ysp.httpRace 多路竞速、ysp.crypto 加解密、ysp.kvGet/kvSet 隔离缓存及标准数据返回格式。请将示例域名 https://example-site.org 替换为目标合规站点。",
+      "sha256": "9c481a1f088aacece698193212861a5075287d855d5ab40e83f79038871a8fe5",
+      "description": "用一部开放电影演示分类、搜索、详情和播放解析。列表使用内联数据，封面和视频来自 W3C 示例。",
       "tags": [
         "模板",
-        "JS沙盒",
-        "异步引擎"
+        "JavaScript",
+        "开放电影"
       ],
       "nsfw": false,
       "capabilities": [
         "home",
         "search",
-        "filter",
         "detail",
-        "play",
-        "danmaku",
-        "creator"
+        "play"
       ]
     }
   ]

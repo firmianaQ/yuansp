@@ -1,10 +1,10 @@
 {
   "id": "demo.blender.cinema",
   "name": "Blender 开源影院",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "protocolVersion": "2.0",
   "author": "yuansp",
-  "description": "精选 Blender Foundation 官方 CC-BY 开源电影与多码率实验短片（含 Big Buck Bunny、Sintel、Tears of Steel、Elephants Dream），支持多线路切换、多清晰度、多集分段（正片与花絮）、外挂双语字幕与示例弹幕，全部直链实时可播。",
+  "description": "精选 Blender Foundation 官方 CC-BY 开源电影与多码率实验短片（含 Big Buck Bunny、Sintel、Tears of Steel、Elephants Dream），支持多线路切换、多清晰度、多集分段（正片与花絮）、外挂双语字幕与示例弹幕。",
   "icon": "https://peach.blender.org/wp-content/uploads/bbb-splash.png",
   "homepage": "https://studio.blender.org/films/",
   "tags": [

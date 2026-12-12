@@ -11,16 +11,16 @@ interface StudioCallbacks {
   onToast: (msg: string) => void;
 }
 
-// 4 种典型引擎快捷模板预设
+// 模板仅使用保留的示例域名。
 const ENGINE_PRESETS: Record<SourceEngineType, SourceManifest> = {
   catalog: {
     id: 'custom.catalog.demo',
-    name: '自定义开源片单源',
+    name: '我的片单',
     version: '1.0.0',
     protocolVersion: '2.0',
     author: 'community',
-    description: '基于 Catalog 零代码引擎编写的公开片单源，可直接播放开源测试流。',
-    tags: ['片单', '开源测试'],
+    description: '请添加自己的影片，或填写远程片单地址。',
+    tags: ['片单'],
     nsfw: false,
     engineType: 'catalog',
     capabilities: ['home', 'detail', 'play'],
@@ -28,23 +28,9 @@ const ENGINE_PRESETS: Record<SourceEngineType, SourceManifest> = {
       sections: [
         {
           id: 'default_sec',
-          title: '开源精选示例',
+          title: '我的影片',
           layoutHint: 'posterGrid',
-          items: [
-            {
-              id: 'bbb_demo',
-              sourceId: 'custom.catalog.demo',
-              title: '大雄兔 Big Buck Bunny',
-              subtitle: 'Mux 自适应 HLS 流',
-              cover: { url: 'https://peach.blender.org/wp-content/uploads/title_anouncement.jpg' },
-              badge: 'HLS',
-              playStream: {
-                url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
-                format: 'hls',
-                quality: '1080P',
-              },
-            },
-          ],
+          items: [],
         },
       ],
     },
@@ -61,7 +47,7 @@ const ENGINE_PRESETS: Record<SourceEngineType, SourceManifest> = {
     engineType: 'cms',
     capabilities: ['home', 'search', 'filter', 'detail', 'play'],
     config: {
-      apiBase: 'https://example-cms.org/api.php/provide/vod/',
+      apiBase: 'https://example.org/api.php/provide/vod/',
       defaultParams: { ac: 'detail' },
       searchSupport: true,
       userAgent: 'YuanSP/2.0',
@@ -83,9 +69,9 @@ const ENGINE_PRESETS: Record<SourceEngineType, SourceManifest> = {
     engineType: 'rule',
     capabilities: ['home', 'search', 'detail', 'play'],
     config: {
-      baseUrl: 'https://example-site.org',
+      baseUrl: 'https://example.org',
       home: {
-        request: { url: 'https://example-site.org/list.json', method: 'GET' },
+        request: { url: 'https://example.org/list.json', method: 'GET' },
         layoutHint: 'posterGrid',
         list: { mode: 'jsonpath', selector: '$.data[*]' },
         fields: {
@@ -95,7 +81,7 @@ const ENGINE_PRESETS: Record<SourceEngineType, SourceManifest> = {
         },
       },
       search: {
-        request: { url: 'https://example-site.org/search?wd={{keyword}}', method: 'GET' },
+        request: { url: 'https://example.org/search?wd={{keyword}}', method: 'GET' },
         layoutHint: 'compactList',
         list: { mode: 'css', selector: '.result-item' },
         fields: {
@@ -106,42 +92,47 @@ const ENGINE_PRESETS: Record<SourceEngineType, SourceManifest> = {
     },
   },
   js: {
-    id: 'custom.js.source',
-    name: '自定义异步 JS 沙盒源',
-    version: '1.0.0',
+    name: '我的 JavaScript 片单',
     protocolVersion: '2.0',
+    description: '请将 example.org 替换为自己有权使用的媒体地址。',
+    id: 'custom.js.source',
+    version: '1.0.0',
     author: 'community',
-    description: '基于 YSP-v2 异步 JS 沙盒引擎的脚本源示例。',
-    tags: ['JS沙盒', '异步'],
-    nsfw: false,
     engineType: 'js',
     capabilities: ['home', 'search', 'detail', 'play'],
-    config: {
-      baseUrl: 'https://example-site.org',
-      timeoutMs: 15000,
-    },
-    scriptCode: `// YSP-v2 异步 JS 沙盒示例脚本
-async function loadHomeTabs() {
-  return [{ id: 'hot', title: '热门推荐', layoutHint: 'posterGrid', target: { type: 'category', id: 'hot' } }];
+    config: {},
+    scriptCode: `const film = {
+  id: 'sample', title: '我的影片',
+  cover: { url: 'https://example.org/cover.jpg' },
+  detailTarget: { type: 'detail', id: 'sample' }
+};
+const episode = {
+  id: 'episode-1', title: '正片',
+  stream: { url: 'https://example.org/video.mp4', format: 'mp4' }
+};
+function getHomeTabs() {
+  return [{ id: 'films', title: '我的片单', target: { type: 'category', id: 'films' } }];
 }
-
-async function loadSectionPage(target, page) {
-  return {
-    sections: [{
-      id: 'demo',
-      title: '演示内容',
-      layoutHint: 'posterGrid',
-      items: [{
-        id: 'bbb_1',
-        sourceId: 'custom.js.source',
-        title: '大雄兔 Big Buck Bunny',
-        cover: { url: 'https://peach.blender.org/wp-content/uploads/title_anouncement.jpg' },
-        playStream: { url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8', format: 'hls' }
-      }]
-    }],
-    hasMore: false
-  };
+function filmPage(page, matches) {
+  const items = page === 1 && matches ? [film] : [];
+  return { sections: [{ id: 'films', layoutHint: 'landscapeGrid', items }], hasMore: false };
+}
+function getSectionPage(targetJson, page, pageSize, filtersJson) {
+  return filmPage(page, JSON.parse(targetJson).id === 'films' && pageSize > 0);
+}
+function search(keyword, page, filtersJson) {
+  return filmPage(page, film.title.includes(keyword.trim()));
+}
+function getVideoDetail(targetJson) {
+  if (JSON.parse(targetJson).id !== film.id) throw new Error('影片不存在');
+  return { ...film, routes: [{ id: 'direct', name: 'MP4', episodes: [episode] }] };
+}
+function resolvePlayStream(episodeId, existingJson) {
+  if (episodeId !== episode.id) throw new Error('剧集不存在');
+  const existing = existingJson ? JSON.parse(existingJson) : null;
+  return existing && existing.url ? existing : episode.stream;
 }`,
+
   },
   legacyJsV1: {
     id: 'custom.legacy.v1',
@@ -149,76 +140,115 @@ async function loadSectionPage(target, page) {
     version: '1.0.0',
     protocolVersion: '1.0',
     author: 'community',
-    description: '通过 legacyJsV1 兼容垫片运行的旧版同步接口示例。',
+    description: '仅演示旧版脚本的配置和列表入口，需自行补充内容。',
     tags: ['旧版兼容'],
     nsfw: false,
     engineType: 'legacyJsV1',
-    capabilities: ['home', 'search', 'detail', 'play'],
+    capabilities: ['home'],
     config: {},
     scriptCode: `// 旧版安卓 lib-model 兼容脚本示例
 function getModuleConfig() {
   return JSON.stringify({ mid: 'custom.legacy.v1', moduleName: '旧版兼容示例', version: '1.0.0' });
 }
-function getCommonList(pageIndex, categoryId) {
-  return JSON.stringify({ hasMore: false, list: [] });
+function getCommonList(params, page, pageSize) {
+  return JSON.stringify([]);
 }`,
   },
 };
 
-const JS_SNIPPETS: Record<string, string> = {
-  httpGet: `\n// 异步 GET 请求示例\nconst resp = await ysp.httpGet('https://example-site.org/api/list', { headers: { Accept: 'application/json' } });\n`,
-  httpRace: `\n// 多路竞速请求示例（返回最快成功的结果）\nconst fastest = await ysp.httpRace([\n  'https://example-site.org/mirror1/data.json',\n  'https://example-site.org/mirror2/data.json'\n]);\n`,
-  crypto: `\n// 沙盒加解密示例\nconst hash = await ysp.crypto.sha256('payload');\n`,
-  kv: `\n// 源隔离 KV 缓存读写示例\nawait ysp.kvSet('token', 'demo_val');\nconst cached = await ysp.kvGet('token');\n`,
+const JS_SNIPPETS = {
+  httpGet: `async function readJson(url) {
+  const response = await ysp.httpGet(url, { Accept: 'application/json' });
+  if (response.statusCode < 200 || response.statusCode >= 300) {
+    throw new Error(response.error || 'HTTP ' + response.statusCode);
+  }
+  return JSON.parse(response.body);
+}`,
+  httpRace: `async function readMirrorJson(urls) {
+  const headers = { Accept: 'application/json' };
+  // httpRace 只选择地址。全部探测失败时仍可能返回第一个地址。
+  const url = await ysp.httpRace(urls, headers);
+  if (!url) throw new Error('请提供候选地址');
+  const response = await ysp.httpGet(url, headers);
+  if (response.statusCode !== 200) throw new Error(response.error || 'HTTP ' + response.statusCode);
+  return JSON.parse(response.body);
+}`,
+  base64: `async function encodeText(text) {
+  return await ysp.crypto.base64Encode(text);
+}`,
+  kv: `async function saveLastCategory(id) {
+  await ysp.kvSet('lastCategory', id);
+  return await ysp.kvGet('lastCategory');
+}`,
 };
+
+// 表单只接收能安全映射到输入框和复选框的值，错误原文保留在 JSON 编辑器。
+function parseForForm(raw: string): SourceManifest {
+  const value = JSON.parse(raw);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('清单根节点必须是 JSON 对象');
+  for (const key of ['id', 'name', 'version', 'author', 'engineType', 'description', 'scriptUrl', 'scriptCode', 'updateUrl']) {
+    if (value[key] != null && typeof value[key] !== 'string') throw new Error(`${key} 必须是字符串`);
+  }
+  for (const key of ['tags', 'capabilities']) {
+    const list = value[key];
+    if (list != null && (!Array.isArray(list) || list.some((item: unknown) => typeof item !== 'string'))) {
+      throw new Error(`${key} 必须是字符串数组`);
+    }
+  }
+  if (value.config != null && (typeof value.config !== 'object' || Array.isArray(value.config))) {
+    throw new Error('config 必须是 JSON 对象');
+  }
+  return value;
+}
 
 /**
  * 渲染 YSP-v2 源可视化生成器与实时校验工坊
  */
 export function renderStudioView(
-  callbacks: StudioCallbacks,
-  initialJsonText?: string
+  callbacks: StudioCallbacks
 ): HTMLElement {
   const root = document.createElement('div');
 
   let manifest: SourceManifest = structuredClone(ENGINE_PRESETS.catalog);
-  if (initialJsonText) {
-    try {
-      manifest = JSON.parse(initialJsonText) as SourceManifest;
-    } catch {
-      // 解析失败时安全回退默认预设
-    }
-  }
-
   let jsonParseError = '';
+  let revision = 0;
 
-  const getFormattedJson = (): string => JSON.stringify(manifest, null, 2);
-
-  const updateValidationUi = async (rawJson: string) => {
-    const statusBox = root.querySelector('#studio-validation-box');
-    const shaEl = root.querySelector('#studio-sha256');
-    if (!statusBox) return;
-
+  const updateValidationUi = async () => {
+    const current = ++revision;
+    const rawJson = editorEl.value;
+    const statusBox = root.querySelector<HTMLElement>('#studio-validation-box')!;
+    const shaEl = root.querySelector<HTMLElement>('#studio-sha256')!;
+    shaEl.textContent = '';
+    formHost.inert = !!jsonParseError;
+    formHost.style.opacity = jsonParseError ? '0.55' : '';
+    formatBtn.disabled = !!jsonParseError;
+    downloadBtn.disabled = true;
+    editorEl.setAttribute('aria-invalid', String(!!jsonParseError));
     if (jsonParseError) {
       statusBox.innerHTML = `
-        <div class="badge badge-danger" style="margin-bottom:6px;">JSON 语法错误</div>
+        <div class="badge badge-danger" style="margin-bottom:6px;">请修正 JSON 后再编辑表单</div>
         <div style="font-size:12px;color:var(--danger);">${escapeHtml(jsonParseError)}</div>
       `;
       return;
     }
 
     const res = validateSourceManifest(manifest);
+    downloadBtn.disabled = !res.valid;
+    editorEl.setAttribute('aria-invalid', String(!res.valid));
+    if (manifest.scriptCode?.trim() && manifest.scriptUrl?.trim()) {
+      res.warnings.push('客户端会优先使用内联脚本。要加载远程脚本，请先清空 scriptCode。');
+    }
     const errList = res.errors.map((e) => `<li>${escapeHtml(e)}</li>`).join('');
     const warnList = res.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join('');
 
     statusBox.innerHTML = `
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:${res.errors.length || res.warnings.length ? '8px' : '0'};">
         <span class="badge ${res.valid ? 'badge-success' : 'badge-danger'}">
-          ${res.valid ? '校验通过 · 符合 YSP-v2 协议规范' : `校验未通过（${res.errors.length} 项阻断错误）`}
+          ${res.valid ? '基础字段检查通过' : `校验未通过（${res.errors.length} 项阻断错误）`}
         </span>
         ${
           res.warnings.length > 0
-            ? `<span class="badge badge-warning">${res.warnings.length} 项优化建议</span>`
+            ? `<span class="badge badge-warning">${res.warnings.length} 条提示</span>`
             : ''
         }
       </div>
@@ -226,20 +256,20 @@ export function renderStudioView(
       ${res.warnings.length ? `<ul style="margin:4px 0 0 18px;padding:0;font-size:12px;color:var(--warning);">${warnList}</ul>` : ''}
     `;
 
-    if (shaEl) {
+    if (!res.valid) return;
+    shaEl.textContent = '正在计算 SHA-256…';
+    try {
       const digest = await computeSha256Hex(rawJson);
-      shaEl.textContent = `当前文件 SHA-256：${digest}`;
+      if (revision === current) shaEl.textContent = `下载文件 SHA-256  ${digest}`;
+    } catch {
+      if (revision === current) shaEl.textContent = '当前浏览器无法计算 SHA-256，请使用 HTTPS。仍可下载清单。';
     }
   };
 
   const syncEditorFromManifest = () => {
     jsonParseError = '';
-    const editor = root.querySelector<HTMLTextAreaElement>('#studio-json-editor');
-    const formatted = getFormattedJson();
-    if (editor) {
-      editor.value = formatted;
-    }
-    void updateValidationUi(formatted);
+    editorEl.value = JSON.stringify(manifest, null, 2);
+    void updateValidationUi();
   };
 
   const renderEngineConfigForm = (): string => {
@@ -249,7 +279,7 @@ export function renderStudioView(
       return `
         <div class="form-group">
           <label class="form-label">MacCMS v10 接口地址（config.apiBase）*</label>
-          <input class="form-control" id="cfg-cms-api" value="${escapeHtml(String(cfg.apiBase ?? ''))}" placeholder="https://example-cms.org/api.php/provide/vod/" />
+          <input class="form-control" id="cfg-cms-api" value="${escapeHtml(String(cfg.apiBase ?? ''))}" placeholder="https://example.org/api.php/provide/vod/" />
         </div>
         <div class="grid-2">
           <div class="form-group">
@@ -276,7 +306,7 @@ export function renderStudioView(
       return `
         <div class="form-group">
           <label class="form-label">站点根域名（config.baseUrl）</label>
-          <input class="form-control" id="cfg-rule-base" value="${escapeHtml(String(cfg.baseUrl ?? ''))}" placeholder="https://example-site.org" />
+          <input class="form-control" id="cfg-rule-base" value="${escapeHtml(String(cfg.baseUrl ?? ''))}" placeholder="https://example.org" />
         </div>
         <div class="grid-2">
           <div class="form-group">
@@ -298,25 +328,25 @@ export function renderStudioView(
     if (manifest.engineType === 'js' || manifest.engineType === 'legacyJsV1') {
       return `
         <div class="form-group">
-          <label class="form-label">远程脚本地址（scriptUrl，若填内联代码可留空）</label>
-          <input class="form-control" id="cfg-js-url" value="${escapeHtml(manifest.scriptUrl ?? '')}" placeholder="https://raw.githubusercontent.com/..." />
+          <label class="form-label">远程脚本地址（scriptUrl，仅在内联脚本为空时使用）</label>
+          <input class="form-control" id="cfg-js-url" value="${escapeHtml(manifest.scriptUrl ?? '')}" placeholder="https://example.org/..." />
         </div>
         <div class="form-group">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
-            <label class="form-label" style="margin:0;">内联脚本代码（scriptCode）</label>
-            <div style="display:flex;gap:4px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-sm" data-snippet="httpGet">+ httpGet</button>
-              <button type="button" class="btn btn-sm" data-snippet="httpRace">+ httpRace</button>
-              <button type="button" class="btn btn-sm" data-snippet="crypto">+ crypto</button>
-              <button type="button" class="btn btn-sm" data-snippet="kv">+ kvGet/Set</button>
-            </div>
+            <label class="form-label" style="margin:0;" for="cfg-js-code">内联脚本代码（scriptCode）</label>
+            ${manifest.engineType === 'js' ? `
+              <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                ${Object.keys(JS_SNIPPETS).map((key) =>
+                  `<button type="button" class="btn btn-sm" data-snippet="${key}">+ ${key}</button>`
+                ).join('')}
+              </div>` : ''}
           </div>
-          <textarea class="form-textarea" id="cfg-js-code" rows="8" style="font-family:var(--font-mono);font-size:12px;">${escapeHtml(manifest.scriptCode ?? '')}</textarea>
+          <textarea class="form-textarea" id="cfg-js-code" rows="14" spellcheck="false" style="font-family:var(--font-mono);font-size:12px;">${escapeHtml(manifest.scriptCode ?? '')}</textarea>
         </div>
       `;
     }
 
-    // Catalog 表单：支持填写远程 URL 或快速添加一条开源测试影片
+    // Catalog 表单：支持填写远程 URL 或添加自己的影片
     const sections = Array.isArray(cfg.sections) ? (cfg.sections as Array<Record<string, unknown>>) : [];
     const firstSec = sections[0] ?? {};
     const layoutVal = String(firstSec.layoutHint ?? 'posterGrid') as LayoutHint;
@@ -336,9 +366,9 @@ export function renderStudioView(
         </div>
       </div>
       <div class="card" style="padding:12px;background:var(--bg);">
-        <div style="font-size:12px;font-weight:700;margin-bottom:8px;">快速向首分区追加一条可播演示影片</div>
+        <div style="font-size:12px;font-weight:700;margin-bottom:8px;">向首个分区添加影片</div>
         <div class="grid-2">
-          <input class="form-control" id="quick-item-title" placeholder="影片标题（如：辛特尔 Sintel）" />
+          <input class="form-control" id="quick-item-title" placeholder="影片标题" />
           <input class="form-control" id="quick-item-stream" placeholder="播放流 URL（.mp4 / .m3u8）" />
         </div>
         <div style="display:flex;gap:8px;margin-top:8px;align-items:center;">
@@ -350,8 +380,6 @@ export function renderStudioView(
   };
 
   const renderFormColumn = () => {
-    const formHost = root.querySelector('#studio-form-host');
-    if (!formHost) return;
     const selectedCaps = new Set(manifest.capabilities ?? []);
 
     formHost.innerHTML = `
@@ -362,7 +390,7 @@ export function renderStudioView(
         </div>
         <div class="form-group">
           <label class="form-label">源名称 *</label>
-          <input class="form-control" id="f-name" value="${escapeHtml(manifest.name ?? '')}" placeholder="我的开源视频源" />
+          <input class="form-control" id="f-name" value="${escapeHtml(manifest.name ?? '')}" placeholder="我的媒体库" />
         </div>
       </div>
       <div class="grid-3">
@@ -394,7 +422,7 @@ export function renderStudioView(
         </div>
         <div class="form-group">
           <label class="form-label">更新地址 updateUrl（可选）</label>
-          <input class="form-control" id="f-update-url" value="${escapeHtml(manifest.updateUrl ?? '')}" placeholder="https://raw.githubusercontent.com/..." />
+          <input class="form-control" id="f-update-url" value="${escapeHtml(manifest.updateUrl ?? '')}" placeholder="https://example.org/..." />
         </div>
       </div>
 
@@ -419,6 +447,11 @@ export function renderStudioView(
         <div id="studio-engine-config">${renderEngineConfigForm()}</div>
       </div>
     `;
+
+    formHost.querySelectorAll('label.form-label').forEach((label) => {
+      const field = label.nextElementSibling;
+      if (field?.id) label.setAttribute('for', field.id);
+    });
 
     // 绑定基础字段监听
     const bindInput = (id: string, onChange: (val: string) => void) => {
@@ -462,12 +495,12 @@ export function renderStudioView(
         engineType: nextEngine,
         protocolVersion: nextEngine === 'legacyJsV1' ? '1.0' : '2.0',
         config: structuredClone(preset.config ?? {}),
+        capabilities: structuredClone(preset.capabilities ?? []),
         ...(preset.scriptCode ? { scriptCode: preset.scriptCode } : {}),
       };
-      if (nextEngine !== 'js' && nextEngine !== 'legacyJsV1') {
-        delete manifest.scriptCode;
-        delete manifest.scriptUrl;
-      }
+      if (!preset.scriptCode) delete manifest.scriptCode;
+      delete manifest.scriptUrl;
+      delete manifest.sha256;
       renderFormColumn();
       syncEditorFromManifest();
     });
@@ -557,14 +590,17 @@ export function renderStudioView(
     });
     formHost.querySelectorAll<HTMLButtonElement>('[data-snippet]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const key = btn.getAttribute('data-snippet') ?? '';
-        const snippet = JS_SNIPPETS[key] ?? '';
+        const key = btn.dataset.snippet as keyof typeof JS_SNIPPETS;
+        const snippet = JS_SNIPPETS[key];
         const area = formHost.querySelector<HTMLTextAreaElement>('#cfg-js-code');
         if (area) {
-          area.value += snippet;
+          if (!area.value.includes(snippet)) area.value += `\n\n${snippet}\n`;
+          const start = area.value.indexOf(snippet);
+          area.focus();
+          area.setSelectionRange(start, start + snippet.length);
           manifest.scriptCode = area.value;
           syncEditorFromManifest();
-          callbacks.onToast(`已插入 ${key} 代码片段`);
+          callbacks.onToast(`已选中 ${key} 辅助函数，请在脚本入口中按需调用`);
         }
       });
     });
@@ -586,13 +622,13 @@ export function renderStudioView(
       }
     });
     formHost.querySelector<HTMLButtonElement>('#quick-item-add')?.addEventListener('click', () => {
-      const title = formHost.querySelector<HTMLInputElement>('#quick-item-title')?.value.trim() || '开源测试视频';
-      const streamUrl =
-        formHost.querySelector<HTMLInputElement>('#quick-item-stream')?.value.trim() ||
-        'https://media.w3.org/2010/05/bunny/movie.mp4';
-      const coverUrl =
-        formHost.querySelector<HTMLInputElement>('#quick-item-cover')?.value.trim() ||
-        'https://media.w3.org/2010/05/bunny/poster.png';
+      const title = formHost.querySelector<HTMLInputElement>('#quick-item-title')!.value.trim();
+      const streamUrl = formHost.querySelector<HTMLInputElement>('#quick-item-stream')!.value.trim();
+      const coverUrl = formHost.querySelector<HTMLInputElement>('#quick-item-cover')!.value.trim();
+      if (!title || !streamUrl) {
+        callbacks.onToast('请填写影片标题和播放地址');
+        return;
+      }
       const cfg = ensureConfig();
       if (!Array.isArray(cfg.sections) || cfg.sections.length === 0) {
         cfg.sections = [{ id: 'default_sec', title: '片单列表', layoutHint: 'posterGrid', items: [] }];
@@ -603,11 +639,10 @@ export function renderStudioView(
         id: `item_${Date.now().toString(36)}`,
         sourceId: manifest.id,
         title,
-        cover: { url: coverUrl },
+        ...(coverUrl ? { cover: { url: coverUrl } } : {}),
         playStream: {
           url: streamUrl,
           format: streamUrl.includes('.m3u8') ? 'hls' : 'mp4',
-          quality: '高清',
         },
       });
       first.items = items;
@@ -619,14 +654,14 @@ export function renderStudioView(
   root.innerHTML = `
     <div class="section-header">
       <div>
-        <h2 class="section-title">YSP-v2 源可视化生成器与校验工坊</h2>
-        <p class="section-desc">左侧图形化填写与快捷插码，右侧实时输出合规 JSON 并校验字段完整性与 SHA-256。</p>
+        <h1 class="section-title">源工坊</h1>
+        <p class="section-desc">在浏览器内编辑清单，网页不执行脚本。模板地址仅作占位，请填写自己有权使用的媒体地址。</p>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;">
-        <button class="btn btn-sm" data-preset="catalog">导入 Catalog 示例</button>
+        <button class="btn btn-sm" data-preset="catalog">新建空白片单</button>
         <button class="btn btn-sm" data-preset="cms">导入 MacCMS 模板</button>
         <button class="btn btn-sm" data-preset="rule">导入 Rule 模板</button>
-        <button class="btn btn-sm" data-preset="js">导入 JS 沙盒模板</button>
+        <button class="btn btn-sm" data-preset="js">导入 JS 模板</button>
       </div>
     </div>
 
@@ -635,7 +670,7 @@ export function renderStudioView(
 
       <div class="card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
-          <strong style="font-size:15px;">实时源清单 JSON 与协议校验</strong>
+          <strong style="font-size:15px;">源清单 JSON</strong>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button class="btn btn-sm" id="studio-format-btn">格式化</button>
             <button class="btn btn-sm" id="studio-copy-btn">复制 JSON</button>
@@ -643,12 +678,17 @@ export function renderStudioView(
           </div>
         </div>
 
-        <div id="studio-validation-box" style="margin-bottom:10px;padding:10px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--border);"></div>
-        <textarea class="code-editor" id="studio-json-editor" spellcheck="false"></textarea>
+        <div id="studio-validation-box" role="status" style="margin-bottom:10px;padding:10px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--border);"></div>
+        <textarea class="code-editor" id="studio-json-editor" aria-label="源清单 JSON" aria-describedby="studio-validation-box" spellcheck="false"></textarea>
         <div id="studio-sha256" style="margin-top:8px;font-family:var(--font-mono);font-size:11px;color:var(--text-muted);word-break:break-all;"></div>
       </div>
     </div>
   `;
+
+  const editorEl = root.querySelector<HTMLTextAreaElement>('#studio-json-editor')!;
+  const formHost = root.querySelector<HTMLElement>('#studio-form-host')!;
+  const formatBtn = root.querySelector<HTMLButtonElement>('#studio-format-btn')!;
+  const downloadBtn = root.querySelector<HTMLButtonElement>('#studio-download-btn')!;
 
   // 预设导入按钮
   root.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((btn) => {
@@ -661,51 +701,46 @@ export function renderStudioView(
     });
   });
 
-  // 右侧 JSON 编辑器双向同步与实时校验
-  const editorEl = root.querySelector<HTMLTextAreaElement>('#studio-json-editor');
-  editorEl?.addEventListener('input', () => {
-    const raw = editorEl.value;
+  const syncFormFromEditor = () => {
     try {
-      manifest = JSON.parse(raw) as SourceManifest;
+      manifest = parseForForm(editorEl.value);
       jsonParseError = '';
       renderFormColumn();
     } catch (err) {
       jsonParseError = String(err);
     }
-    void updateValidationUi(raw);
-  });
-
-  root.querySelector('#studio-format-btn')?.addEventListener('click', () => {
-    if (!editorEl) return;
-    try {
-      manifest = JSON.parse(editorEl.value) as SourceManifest;
-      syncEditorFromManifest();
-      callbacks.onToast('JSON 已重新格式化');
-    } catch (err) {
-      jsonParseError = String(err);
-      void updateValidationUi(editorEl.value);
-    }
+    void updateValidationUi();
+  };
+  editorEl.addEventListener('input', syncFormFromEditor);
+  formatBtn.addEventListener('click', () => {
+    syncEditorFromManifest();
+    callbacks.onToast('JSON 已重新格式化');
   });
 
   root.querySelector('#studio-copy-btn')?.addEventListener('click', async () => {
-    if (!editorEl) return;
-    await navigator.clipboard.writeText(editorEl.value);
-    callbacks.onToast('已复制源 JSON 到剪贴板');
+    try {
+      await navigator.clipboard.writeText(editorEl.value);
+      callbacks.onToast('已复制源 JSON 到剪贴板');
+    } catch {
+      editorEl.focus();
+      editorEl.select();
+      callbacks.onToast('浏览器未允许自动复制。已选中全文，请手动复制。');
+    }
   });
 
-  root.querySelector('#studio-download-btn')?.addEventListener('click', () => {
-    if (!editorEl) return;
-    const blob = new Blob([editorEl.value + '\n'], { type: 'application/json;charset=utf-8' });
+  downloadBtn.addEventListener('click', () => {
+    // Blob 和摘要均直接使用编辑器中的 UTF-8 文本，保留用户输入的末尾换行。
+    const blob = new Blob([editorEl.value], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${manifest.id || 'custom-source'}.ysp.json`;
+    a.download = `${manifest.id.trim()}.ysp.json`;
     a.click();
-    URL.revokeObjectURL(url);
-    callbacks.onToast(`已导出 ${a.download}`);
+    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    callbacks.onToast(`已请求下载 ${a.download}`);
   });
 
-  renderFormColumn();
-  syncEditorFromManifest();
+  editorEl.value = JSON.stringify(manifest, null, 2);
+  syncFormFromEditor();
   return root;
 }

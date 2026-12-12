@@ -1,11 +1,11 @@
 {
   "id": "template.declarative.rule",
   "name": "声明式网页抓取规则模板",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "protocolVersion": "2.0",
   "author": "yuansp",
-  "description": "YSP-v2 声明式规则引擎完整模板，演示如何无需编写 JS 代码，通过 CSS Selector、JSONPath、Regex 与原生 Isolate 解密管线完成列表、筛选、搜索、详情与播放解析。请将 https://example-site.org 替换为目标合规站点地址。",
-  "homepage": "https://github.com/ctop007/yuansp",
+  "description": "演示如何用声明式规则解析视频列表与详情。使用前请将 https://example-site.org 替换为获授权的站点地址，并调整解析规则。",
+  "homepage": "https://github.com/firmianaQ/yuansp",
   "tags": [
     "模板",
     "声明式规则",

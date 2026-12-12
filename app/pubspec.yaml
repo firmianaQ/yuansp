@@ -1,7 +1,7 @@
 name: yuansp_app
 description: 猿视频（YuanSP）极简本地与可拓展解析源全平台视频播放器。
 publish_to: 'none'
-version: 3.1.0+31
+version: 3.2.0+32
 
 environment:
   sdk: ^3.14.0

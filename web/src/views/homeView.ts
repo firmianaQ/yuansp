@@ -1,176 +1,95 @@
-import { ENGINE_META, type SourceEngineType } from '../types.ts';
+import { icon, repo } from '../site.ts';
 
-/**
- * 渲染开源主页视图：项目亮点、YSP-v2 架构图解、引擎对比、多端下载指引与开源免责声明
- */
-export function renderHomeView(onNavigate: (tab: string) => void): HTMLElement {
-  const container = document.createElement('div');
+const scenes = [
+  ['ridge', '山间晨光', '徒步者眺望日出时的群山和湖面'],
+  ['coast', '海岸灯塔', '夕阳下的灯塔与海岸'],
+  ['night', '星空露营', '夜空下亮着灯的帐篷'],
+];
+const guides = [
+  ['folder', '本地视频', '添加本地视频', '选择一个文件，或设置扫描目录，按文件夹浏览电脑里的影片。'],
+  ['layers', '视频源', '连接个人媒体库', '添加 WebDAV、Emby、Jellyfin 或 Plex，直接浏览自己的收藏。'],
+  ['cast', '局域网控制台', '用手机选集', '电脑运行猿视频，手机连上同一网络，在浏览器里搜索、选集和播放。'],
+] as const;
 
-  const engineKeys: SourceEngineType[] = ['catalog', 'cms', 'rule', 'js', 'legacyJsV1'];
-  const engineCardsHtml = engineKeys
-    .map((key) => {
-      const meta = ENGINE_META[key];
-      return `
-        <article class="card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
-            <strong style="font-size:15px;">${meta.label}</strong>
-            <span class="badge badge-primary">${meta.badge}</span>
-          </div>
-          <p class="source-desc" style="margin-bottom:10px;">${meta.summary}</p>
-          <div style="font-size:12px;color:var(--text-muted);">编写门槛：<strong>${meta.difficulty}</strong></div>
-        </article>
-      `;
-    })
-    .join('');
-
-  container.innerHTML = `
+export function renderHomeView(): HTMLElement {
+  const root = document.createElement('div');
+  root.innerHTML = `
     <section class="hero">
-      <div class="hero-eyebrow">YSP-v2 开放源协议 · 零私服 · 五端原生支持</div>
-      <h1>猿视频（YuanSP）— 开源全平台模块化视频聚合框架</h1>
-      <p>
-        一套基于 Flutter + libmpv 构建的纯粹本地播放器与开放插件生态。软件主体与视频源彻底分离，支持 Catalog 片单、MacCMS v10、声明式规则、异步 JS 沙盒与旧版安卓兼容垫片，通过 GitHub 仓库与 SHA-256 校验实现安全、透明、跨端一致的视听体验。
-      </p>
-      <div class="hero-actions">
-        <button class="btn hero-btn-light" data-go="store">浏览开源源商店</button>
-        <button class="btn hero-btn-ghost" data-go="studio">打开 YSP-v2 源工坊</button>
-        <button class="btn hero-btn-ghost" data-go="preview">体验 7 种响应式排版</button>
+      <div class="intro">
+        <div class="eyebrow">YuanSP <span>开源个人视频播放器</span></div>
+        <h1>你的片库，<br><em>随心播放。</em></h1>
+        <p>从本地文件到家庭媒体库，在电脑上管理影片，也能用手机浏览器选集观看。</p>
+        <div class="actions"><a class="btn btn-primary" href="#download">${icon('download')}下载猿视频</a>
+          <a class="btn" href="#docs">${icon('book')}使用指南</a></div>
+        <small>Windows　·　Android　·　iOS / iPadOS　·　macOS</small>
+      </div>
+      <figure class="showcase" aria-label="播放器插画演示">
+        <img width="1600" height="900" fetchpriority="high">
+        <figcaption>播放器示意</figcaption>
+        <div class="controls">
+          <div class="scene-bars">${scenes.map(([,title]) => `<button aria-label="切换到${title}"></button>`).join('')}</div>
+          <button class="prev" aria-label="上一张">${icon('left')}</button>
+          <button class="next" aria-label="下一张">${icon('right')}</button>
+          <strong aria-live="polite"></strong><span></span>
+          <button class="zoom" aria-label="放大插画">${icon('expand')}</button>
+        </div>
+      </figure>
+      <dialog class="large-scene" aria-label="插画大图"><img><button aria-label="关闭大图">${icon('close')}</button></dialog>
+    </section>
+    <section class="quick-start"><h2>从这里开始</h2>
+      <div class="grid-3">${guides.map(([symbol,slug,title,description]) => `
+        <a class="card guide-link" href="#docs/guide/${slug}"><div>${icon(symbol)}${icon('arrow')}</div>
+          <h3>${title}</h3><p>${description}</p></a>`).join('')}
       </div>
     </section>
+    <div class="tools-row"><h2>开发工具</h2>
+      <a href="#studio">打开源工坊 ${icon('arrow')}</a><a href="#preview">预览布局 ${icon('arrow')}</a>
+    </div>`;
+  const image = root.querySelector('figure img') as HTMLImageElement;
+  const bars = root.querySelectorAll<HTMLButtonElement>('.scene-bars button');
+  const dialog = root.querySelector('dialog')!;
+  let current = 0;
+  function show(index: number) {
+    current = (index + scenes.length) % scenes.length;
+    const [name,title,alt] = scenes[current];
+    image.src = `./scenes/${name}.webp`;
+    image.alt = alt;
+    root.querySelector('.controls strong')!.textContent = title;
+    root.querySelector('.controls span')!.textContent = `0${current + 1} / 0${scenes.length}`;
+    bars.forEach((button,i) => button.setAttribute('aria-pressed', String(i === current)));
+  }
+  bars.forEach((button,i) => button.onclick = () => show(i));
+  root.querySelector<HTMLButtonElement>('.prev')!.onclick = () => show(current - 1);
+  root.querySelector<HTMLButtonElement>('.next')!.onclick = () => show(current + 1);
+  root.querySelector<HTMLButtonElement>('.zoom')!.onclick = () => {
+    dialog.querySelector('img')!.replaceWith(image.cloneNode());
+    dialog.showModal();
+  };
+  dialog.onclick = () => dialog.close();
+  show(0);
+  return root;
+}
 
-    <section class="section">
-      <div class="section-header">
-        <div>
-          <h2 class="section-title">核心架构优势</h2>
-          <p class="section-desc">彻底告别封闭私服与碎片化硬编码，回归开源、安全与极速响应。</p>
-        </div>
-      </div>
-      <div class="grid-4">
-        <div class="card">
-          <span class="badge badge-primary" style="margin-bottom:8px;">五端统一内核</span>
-          <h3 style="margin:0 0 6px;font-size:16px;">Android / Apple / 桌面</h3>
-          <p class="source-desc">一套 Flutter + media_kit（libmpv）代码原生适配手机、平板、macOS 与 Windows，支持硬解与手势控制。</p>
-        </div>
-        <div class="card">
-          <span class="badge badge-success" style="margin-bottom:8px;">零私服零埋点</span>
-          <h3 style="margin:0 0 6px;font-size:16px;">GitHub 分发与校验</h3>
-          <p class="source-desc">源仓库订阅、单源更新与 Releases 版本检查均直连 GitHub，内建 SHA-256 完整性防篡改与镜像容灾。</p>
-        </div>
-        <div class="card">
-          <span class="badge badge-primary" style="margin-bottom:8px;">双形态全能播</span>
-          <h3 style="margin:0 0 6px;font-size:16px;">影院详情 + 短视频流</h3>
-          <p class="source-desc">既可展示多线路选集影院、弹幕、外挂字幕，也能一键进入抖音式上下滑沉浸流与创作者主页。</p>
-        </div>
-        <div class="card">
-          <span class="badge badge-warning" style="margin-bottom:8px;">高性能本地网关</span>
-          <h3 style="margin:0 0 6px;font-size:16px;">Range 206 + Isolate 解密</h3>
-          <p class="source-desc">纯 Dart 本地代理支持断点拖拽、HLS Key 托管与后台 Isolate 并发 AES/XOR 解密，拖拽秒开零卡顿。</p>
-        </div>
-      </div>
-    </section>
+const platforms = [
+  ['desktop', 'Windows x64', 'yuansp-windows-x64.zip', 'yuansp-windows-x64-release', '解压后从完整目录启动程序，保留 DLL 和 data 文件夹。从 Actions 下载时，还需解压内层 ZIP。'],
+  ['phone', 'Android', 'APK（按架构选择）', 'android-apks', '多数新手机选择 arm64-v8a。覆盖安装需要新旧安装包的签名一致，卸载前请先导出备份。'],
+  ['phone', 'iPhone / iPad', 'yuansp-ios-unsigned.ipa', 'yuansp-ios-unsigned-release', 'IPA 未签名，需要自行签名后安装。同一局域网内，也可直接用 Safari 访问电脑上的控制台。'],
+  ['desktop', 'macOS', 'yuansp-macos.zip', 'macos-bundle', '解压 ZIP 取得应用包。从 Actions 下载时，继续解压内层 ZIP。分发前需自行处理签名和公证。'],
+] as const;
 
-    <section class="section">
-      <div class="section-header">
-        <div>
-          <h2 class="section-title">YSP-v2 系统架构拓扑</h2>
-          <p class="section-desc">全仓 Monorepo 分层解耦，从开放仓库到多端渲染数据流清晰可追溯。</p>
-        </div>
-      </div>
-      <div class="arch-diagram">
-        <div class="arch-node">
-          <span class="arch-step">01 · 开放源生态</span>
-          <div class="arch-name">GitHub / Web 源工坊</div>
-          <div class="arch-detail">托管 index.json、*.ysp.json 与可选 Cloudflare 加速代理，生成 yuansp:// 深链与二维码。</div>
-        </div>
-        <div class="arch-node">
-          <span class="arch-step">02 · 协议规范层</span>
-          <div class="arch-name">ysp_protocol</div>
-          <div class="arch-detail">定义 SourceManifest、MediaItem、VideoDetail、LayoutHint、SemVer 与 SHA-256 校验器。</div>
-        </div>
-        <div class="arch-node">
-          <span class="arch-step">03 · 执行引擎层</span>
-          <div class="arch-name">ysp_engine</div>
-          <div class="arch-detail">统一调度 Catalog / MacCMS / Rule / 异步 JS 沙盒 / Legacy v1 垫片与并发聚合搜索。</div>
-        </div>
-        <div class="arch-node">
-          <span class="arch-step">04 · 本地媒体网关</span>
-          <div class="arch-name">ysp_proxy</div>
-          <div class="arch-detail">127.0.0.1 回环 HTTP Range 206 代理、M3U8 重写、HLS 离线缓存与原生字节解密。</div>
-        </div>
-        <div class="arch-node">
-          <span class="arch-step">05 · 全平台前端</span>
-          <div class="arch-name">Flutter App</div>
-          <div class="arch-detail">Riverpod + Drift 本地 SQLite + media_kit 播放器 + 纯 Dart DLNA 局域网大屏投屏。</div>
-        </div>
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="section-header">
-        <div>
-          <h2 class="section-title">五轨执行引擎矩阵</h2>
-          <p class="section-desc">从零代码片单到高自由度异步脚本，满足不同技术背景的开源贡献者。</p>
-        </div>
-        <button class="btn btn-sm" data-go="studio">去源工坊试试</button>
-      </div>
-      <div class="grid-3">
-        ${engineCardsHtml}
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="section-header">
-        <div>
-          <h2 class="section-title">多端获取与编译发布</h2>
-          <p class="section-desc">所有发行包均由 GitHub Actions 从公开源码自动编译产出，不经任何第三方闭源打包。</p>
-        </div>
-      </div>
-      <div class="grid-4">
-        <div class="card">
-          <h3 style="margin:0 0 6px;font-size:15px;">Android 手机 / 平板</h3>
-          <p class="source-desc" style="margin-bottom:10px;">提供 arm64-v8a / armeabi-v7a / x86_64 分架构 Release APK，支持 yuansp:// 深链唤起。</p>
-          <span class="badge">flutter build apk --split-per-abi</span>
-        </div>
-        <div class="card">
-          <h3 style="margin:0 0 6px;font-size:15px;">iOS / iPadOS</h3>
-          <p class="source-desc" style="margin-bottom:10px;">全面兼容 iPhone 与 iPad 分屏/多方向旋转，支持本地网络 DLNA 投屏。</p>
-          <span class="badge">flutter build ios --release</span>
-        </div>
-        <div class="card">
-          <h3 style="margin:0 0 6px;font-size:15px;">macOS 桌面端</h3>
-          <p class="source-desc" style="margin-bottom:10px;">Apple Silicon 与 Intel 通用沙盒应用包，导航栏自动切换为侧边 Rail。</p>
-          <span class="badge">flutter build macos --release</span>
-        </div>
-        <div class="card">
-          <h3 style="margin:0 0 6px;font-size:15px;">Windows x64</h3>
-          <p class="source-desc" style="margin-bottom:10px;">原生 Win32 + libmpv 硬件加速渲染，支持快捷键调节倍速与音量。</p>
-          <span class="badge">flutter build windows --release</span>
-        </div>
-      </div>
-      <div class="card" style="margin-top:16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
-        <div>
-          <strong>通过 GitHub Releases 获取预编译安装包或自行触发构建</strong>
-          <div class="source-desc">在 GitHub Actions 的 <code>CI &amp; Build</code> 中可按需构建 Android APK、macOS ZIP、Windows ZIP 和 iOS 未签名 IPA。</div>
-        </div>
-        <a class="btn btn-primary" href="https://github.com/firmianaQ/yuansp/releases" target="_blank" rel="noopener noreferrer">查看 GitHub Releases</a>
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="card" style="border-left:4px solid var(--primary);">
-        <h3 style="margin:0 0 8px;font-size:16px;">开源合规与免责声明</h3>
-        <p class="source-desc" style="line-height:1.75;">
-          猿视频（YuanSP）是一款纯本地运行的开源通用媒体聚合播放器软件框架，项目本身不托管、不存储、不分发任何受版权保护的影视媒体内容，也不包含任何商业广告、用户统计埋点或私有服务端。本网站展示的演示源仅引用 Blender Foundation 开源电影、W3C、Apple 及 Mux 公开测试流等合法开放授权资源。用户通过外部仓库导入或编写任何第三方源时，须自行确保数据源符合所在地法律法规与版权协议。
-        </p>
-      </div>
-    </section>
-  `;
-
-  container.querySelectorAll<HTMLElement>('[data-go]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const target = btn.getAttribute('data-go');
-      if (target) onNavigate(target);
-    });
-  });
-
-  return container;
+export function renderDownloads(): HTMLElement {
+  const root = document.createElement('section');
+  root.className = 'downloads';
+  root.innerHTML = `<h1>下载猿视频</h1><p>先在 GitHub Releases 查看发布附件。若没有对应版本，可登录 GitHub 获取近期构建。</p>
+    <div class="actions"><a class="btn btn-primary" href="${repo}/releases">${icon('download')}查看 Releases</a>
+      <a class="btn" href="${repo}/actions/workflows/ci.yml">${icon('github')}查看 Actions 构建</a></div>
+    <div class="grid-2">${platforms.map(([symbol,title,file,artifact,note]) => `
+      <section class="card"><h2>${icon(symbol)}${title}</h2><p>${note}</p>
+      <dl><dt>发布附件</dt><dd><code>${file}</code></dd><dt>Actions 产物</dt><dd><code>${artifact}</code></dd></dl></section>`).join('')}
+    </div>
+    <h2>如何找到安装包？</h2>
+    <p>打开发行版的 Assets，按上表选择文件，可用 SHA256SUMS.txt 校验。使用 Actions 时，打开包含目标平台的成功运行，在底部 Artifacts 下载并解压。构建产物保留 14 天。</p>
+    <p>常规客户端推送默认构建 Windows 和 iOS。Android 和 macOS 请查看手动构建或发版记录。</p>
+    <div class="actions"><a href="#docs">首次使用指南 →</a><a href="#docs/build">自行构建 →</a></div>`;
+  return root;
 }

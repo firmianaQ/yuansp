@@ -1,34 +1,24 @@
 {
   "id": "template.js.v2",
-  "name": "YSP-v2 JS 沙盒脚本源模板",
-  "version": "2.0.0",
+  "name": "JavaScript 片单模板",
+  "version": "2.0.1",
   "protocolVersion": "2.0",
   "author": "yuansp",
-  "description": "YSP-v2 JavaScript 沙盒脚本引擎完整开发模板，示范异步 ysp.httpGet、ysp.httpRace 多路竞速、ysp.crypto 加解密、ysp.kvGet/kvSet 隔离缓存及标准数据返回格式。请将示例域名 https://example-site.org 替换为目标合规站点。",
-  "homepage": "https://github.com/ctop007/yuansp",
+  "description": "用一部开放电影演示分类、搜索、详情和播放解析。列表使用内联数据，封面和视频来自 W3C 示例。",
+  "homepage": "https://github.com/firmianaQ/yuansp",
   "tags": [
     "模板",
-    "JS沙盒",
-    "异步引擎"
+    "JavaScript",
+    "开放电影"
   ],
   "nsfw": false,
   "engineType": "js",
   "capabilities": [
     "home",
     "search",
-    "filter",
     "detail",
-    "play",
-    "danmaku",
-    "creator"
+    "play"
   ],
-  "headers": {
-    "User-Agent": "YuanSP/2.0 (QuickJS-Sandbox)"
-  },
-  "config": {
-    "baseUrl": "https://example-site.org",
-    "timeoutMs": 15000,
-    "enableSandboxCache": true
-  },
-  "scriptCode": "// YSP-v2 JavaScript 沙盒脚本模板（遵循严格异步非阻塞规范）\nconst BASE_URL = 'https://example-site.org';\nconst SOURCE_ID = 'template.js.v2';\n\n// 计算请求签名示例：展示 ysp.crypto 与 ysp.kvGet/kvSet 用法\nasync function ensureApiToken() {\n  const cached = await ysp.kvGet('api_token');\n  if (cached) {\n    return cached;\n  }\n  const timestamp = String(Math.floor(Date.now() / 1000));\n  const signature = await ysp.crypto.sha256('yuansp:' + timestamp);\n  await ysp.kvSet('api_token', signature);\n  return signature;\n}\n\n// 1. 加载首页顶部分类 Tab 列表\nasync function loadHomeTabs() {\n  return [\n    {\n      id: 'featured',\n      title: '精选推荐',\n      layoutHint: 'posterGrid',\n      target: { type: 'category', id: 'featured', title: '精选推荐' },\n      filters: [\n        {\n          key: 'sort',\n          label: '排序',\n          defaultValue: 'hot',\n          options: [\n            { label: '热度优先', value: 'hot' },\n            { label: '最新发布', value: 'new' }\n          ]\n        }\n      ]\n    },\n    {\n      id: 'animation',\n      title: '开源动画',\n      layoutHint: 'landscapeGrid',\n      target: { type: 'category', id: 'animation', title: '开源动画' }\n    }\n  ];\n}\n\n// 2. 分页加载指定分类或区块内容\nasync function loadSectionPage(target, page, pageSize, filters) {\n  const token = await ensureApiToken();\n  const currentPage = page || 1;\n  const sort = (filters && filters.sort) ? filters.sort : 'hot';\n  // 示范异步并发竞速请求多线路接口（真实接入时替换为实际端点）\n  const raceUrls = [\n    BASE_URL + '/api/list?tab=' + encodeURIComponent(target.id) + '&page=' + currentPage + '&sort=' + sort,\n    BASE_URL + '/cdn-mirror/api/list?tab=' + encodeURIComponent(target.id) + '&page=' + currentPage\n  ];\n  try {\n    const raw = await ysp.httpRace(raceUrls, {\n      headers: { 'X-YSP-Token': token }\n    });\n    const data = JSON.parse(raw);\n    return {\n      sections: [\n        {\n          id: 'section_' + target.id,\n          title: target.title || '内容列表',\n          layoutHint: 'posterGrid',\n          items: data.items || []\n        }\n      ],\n      hasMore: Boolean(data.hasMore),\n      nextPage: data.hasMore ? currentPage + 1 : null\n    };\n  } catch (err) {\n    // 占位域名不可达时返回合法开源演示条目，方便离线调试结构\n    return {\n      sections: [\n        {\n          id: 'demo_fallback',\n          title: (target.title || '示例列表') + '（本地演示数据）',\n          layoutHint: 'posterGrid',\n          items: [\n            {\n              id: 'js_demo_bbb',\n              sourceId: SOURCE_ID,\n              title: '大雄兔 Big Buck Bunny（JS 模板演示）',\n              subtitle: 'CC-BY 3.0 开源电影 · 1080P',\n              cover: { url: 'https://peach.blender.org/wp-content/uploads/title_anouncement.jpg' },\n              score: '9.4',\n              badge: 'JS沙盒',\n              detailTarget: { type: 'detail', id: 'js_demo_bbb', title: '大雄兔 Big Buck Bunny' }\n            }\n          ]\n        }\n      ],\n      hasMore: false,\n      nextPage: null\n    };\n  }\n}\n\n// 3. 关键词搜索\nasync function search(keyword, page, filters) {\n  const token = await ensureApiToken();\n  const url = BASE_URL + '/api/search?wd=' + encodeURIComponent(keyword) + '&page=' + (page || 1);\n  try {\n    const raw = await ysp.httpGet(url, { headers: { 'X-YSP-Token': token } });\n    const data = JSON.parse(raw);\n    return {\n      sections: [\n        {\n          id: 'search_result',\n          title: '搜索结果：' + keyword,\n          layoutHint: 'compactList',\n          items: data.items || []\n        }\n      ],\n      hasMore: Boolean(data.hasMore),\n      nextPage: data.hasMore ? (page || 1) + 1 : null\n    };\n  } catch (err) {\n    return {\n      sections: [\n        {\n          id: 'search_demo',\n          title: '搜索示例结果：' + keyword,\n          layoutHint: 'compactList',\n          items: []\n        }\n      ],\n      hasMore: false,\n      nextPage: null\n    };\n  }\n}\n\n// 4. 加载长视频详情与多线路剧集列表\nasync function loadVideoDetail(target) {\n  return {\n    id: target.id,\n    sourceId: SOURCE_ID,\n    title: target.title || 'Big Buck Bunny 开源演示',\n    cover: { url: 'https://peach.blender.org/wp-content/uploads/title_anouncement.jpg' },\n    score: '9.4',\n    year: '2008',\n    region: '荷兰',\n    tags: ['开源动画', 'Blender', 'CC-BY'],\n    directors: ['Sacha Goedegebure'],\n    summary: '该详情对象由 YSP-v2 JS 沙盒脚本异步返回，示范结构化路线、剧集与弹幕绑定。',\n    remarks: '正片全集 · 双线路可播',\n    routes: [\n      {\n        id: 'route_hls',\n        name: 'Mux HLS 自适应线路',\n        episodes: [\n          {\n            id: 'ep_bbb_hls',\n            title: '正片（HLS 多码率）',\n            durationSec: 596,\n            index: 0\n          }\n        ]\n      },\n      {\n        id: 'route_mp4',\n        name: 'W3C MP4 直连线路',\n        episodes: [\n          {\n            id: 'ep_bbb_mp4',\n            title: '正片（MP4 直连）',\n            durationSec: 60,\n            index: 0\n          }\n        ]\n      }\n    ]\n  };\n}\n\n// 5. 延迟解析最终可播放流地址（可结合 ysp.crypto 解密加密链接）\nasync function resolvePlayStream(episodeId, existing) {\n  if (existing && existing.url) {\n    return existing;\n  }\n  if (episodeId === 'ep_bbb_mp4') {\n    return {\n      url: 'https://media.w3.org/2010/05/bunny/movie.mp4',\n      format: 'mp4',\n      quality: '720P',\n      ttlSeconds: 3600\n    };\n  }\n  return {\n    url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',\n    format: 'hls',\n    quality: '自适应高清',\n    ttlSeconds: 3600\n  };\n}\n\n// 6. 可选：加载创作者主页信息\nasync function loadCreatorProfile(creatorId) {\n  return {\n    id: creatorId || 'blender_studio',\n    name: 'Blender 开源影业',\n    avatar: { url: 'https://peach.blender.org/wp-content/uploads/bbb-splash.png' },\n    bio: 'Blender Foundation 开放电影计划演示创作者主页。',\n    videoCount: 4,\n    followerCount: 120000,\n    followingCount: 12\n  };\n}\n\n// 7. 可选：加载弹幕列表\nasync function loadDanmaku(url) {\n  return [\n    { timeSec: 2.0, text: 'YSP-v2 JS 沙盒异步脚本运行成功', colorHex: '#4F5BD5', mode: 'top' },\n    { timeSec: 6.5, text: '开源大雄兔名场面打卡！', colorHex: '#FFFFFF', mode: 'scroll' }\n  ];\n}\n"
+  "config": {},
+  "scriptCode": "// 首页与搜索共用一条示例数据。客户端会用清单 id 补全 sourceId。\nconst film = {\n  id: 'bunny',\n  title: '大雄兔 Big Buck Bunny',\n  cover: { url: 'https://media.w3.org/2010/05/bunny/poster.png' },\n  detailTarget: { type: 'detail', id: 'bunny' }\n};\nconst episode = {\n  id: 'bunny-mp4',\n  title: '正片',\n  stream: { url: 'https://media.w3.org/2010/05/bunny/movie.mp4', format: 'mp4' }\n};\n\nfunction getHomeTabs() {\n  return [{ id: 'films', title: '开放电影', target: { type: 'category', id: 'films' } }];\n}\n\nfunction filmPage(page, matches) {\n  const items = page === 1 && matches ? [film] : [];\n  return { sections: [{ id: 'films', layoutHint: 'landscapeGrid', items }], hasMore: false };\n}\n\nfunction getSectionPage(targetJson, page, pageSize, filtersJson) {\n  const target = JSON.parse(targetJson);\n  // 本例只有一条数据。按需用 JSON.parse(filtersJson) 读取筛选条件。\n  return filmPage(page, target.id === 'films' && pageSize > 0);\n}\n\nfunction search(keyword, page, filtersJson) {\n  return filmPage(page, film.title.toLowerCase().includes(keyword.trim().toLowerCase()));\n}\n\nfunction getVideoDetail(targetJson) {\n  const target = JSON.parse(targetJson);\n  if (target.id !== film.id) throw new Error('影片不存在');\n  return {\n    id: film.id, title: film.title, cover: film.cover,\n    routes: [{ id: 'direct', name: 'MP4', episodes: [episode] }]\n  };\n}\n\nfunction resolvePlayStream(episodeId, existingJson) {\n  if (episodeId !== episode.id) throw new Error('剧集不存在');\n  const existing = existingJson ? JSON.parse(existingJson) : null;\n  return existing && existing.url ? existing : episode.stream;\n}\n"
 }
