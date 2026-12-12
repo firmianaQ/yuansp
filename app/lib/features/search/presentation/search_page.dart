@@ -575,7 +575,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     BuildContext context,
     List<InstalledSourceEntry> sources,
   ) {
-    final theme = Theme.of(context);
     final colors = context.appColors;
     final padding = ResponsiveBreakpoints.pagePaddingForWidth(
       MediaQuery.sizeOf(context).width,
@@ -654,9 +653,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   ChoiceChip(
                     label: Text(entry.manifest.name),
                     selected: _selectedSingleSourceId == entry.manifest.id,
-                    selectedColor: theme.colorScheme.primary.withValues(
-                      alpha: 0.16,
-                    ),
                     onSelected: (_) {
                       setState(() {
                         _selectedSingleSourceId = entry.manifest.id;

@@ -432,10 +432,20 @@ abstract final class AppTheme {
       chipTheme: ChipThemeData(
         backgroundColor: semanticColors.mutedSurface,
         selectedColor: colorScheme.primary,
+        checkmarkColor: colorScheme.onPrimary,
         side: BorderSide.none,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         labelStyle: TextStyle(
-          color: colorScheme.onSurface,
+          color: WidgetStateColor.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? colorScheme.onPrimary
+                : colorScheme.onSurface,
+          ),
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+        ),
+        secondaryLabelStyle: TextStyle(
+          color: colorScheme.onPrimary,
           fontSize: 12.5,
           fontWeight: FontWeight.w600,
         ),
