@@ -11,6 +11,9 @@ import 'package:ysp_protocol/ysp_protocol.dart';
 import 'crypto/media_decryptor.dart';
 import 'crypto/mp4_cenc_decryptor.dart';
 
+/// 未命中静态文件/挂载/反代路径时的自定义 HTTP 扩展处理回调（返回 true 表示已响应请求）。
+typedef ProxyFallbackHandler = Future<bool> Function(HttpRequest request);
+
 /// 本地 HTTP 媒体代理服务器抽象契约（支持静态托管、Range 206、动态反代与局域网共享）。
 abstract class LocalMediaProxyServer {
   /// 启动本地代理监听服务。
@@ -65,6 +68,9 @@ abstract class LocalMediaProxyServer {
     Map<String, String> headers = const {},
     MediaDecryptSpec? decrypt,
   });
+
+  /// 注册未命中核心媒体代理路由时的自定义 HTTP 处理器（如局域网 Web 控制台与 API）。
+  void setFallbackHandler(ProxyFallbackHandler? handler);
 
   /// 清理本地代理目录中的过期临时文件。
   Future<void> cleanupTempFiles();
@@ -155,6 +161,7 @@ class LocalMediaProxyServerImpl extends LocalMediaProxyServer {
   StreamSubscription<HttpRequest>? _serverSub;
   int _port = 0;
   bool _lanAccessible = false;
+  ProxyFallbackHandler? _fallbackHandler;
 
   final Map<String, _ProxyTokenEntry> _tokens = {};
   final Map<String, String> _signatureIndex = {};
@@ -537,6 +544,11 @@ class LocalMediaProxyServerImpl extends LocalMediaProxyServer {
   }
 
   @override
+  void setFallbackHandler(ProxyFallbackHandler? handler) {
+    _fallbackHandler = handler;
+  }
+
+  @override
   Future<void> cleanupTempFiles() async {
     _purgeExpiredTokens();
     if (!await _rootDir.exists()) return;
@@ -609,12 +621,29 @@ class LocalMediaProxyServerImpl extends LocalMediaProxyServer {
   Future<void> _handleRequest(HttpRequest request) async {
     final response = request.response;
     response.headers.set('Access-Control-Allow-Origin', '*');
-    response.headers.set('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+    response.headers.set(
+      'Access-Control-Allow-Methods',
+      'GET, POST, HEAD, OPTIONS',
+    );
+    response.headers.set(
+      'Access-Control-Allow-Headers',
+      'Content-Type, Authorization',
+    );
 
     if (request.method == 'OPTIONS') {
       response.statusCode = HttpStatus.noContent;
       await response.close();
       return;
+    }
+
+    final rawPath = request.uri.path;
+    final isCoreProxyPath = rawPath.startsWith('/files/') ||
+        rawPath.startsWith('/mount/') ||
+        rawPath == '/proxy';
+
+    if (!isCoreProxyPath && _fallbackHandler != null) {
+      final handled = await _fallbackHandler!(request);
+      if (handled) return;
     }
 
     if (request.method != 'GET' && request.method != 'HEAD') {
@@ -623,7 +652,6 @@ class LocalMediaProxyServerImpl extends LocalMediaProxyServer {
       return;
     }
 
-    final rawPath = request.uri.path;
     if (rawPath.startsWith('/files/')) {
       await _serveDirectoryFile(
         request,

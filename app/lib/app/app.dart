@@ -11,8 +11,9 @@ class YuanspApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // 全局激活 Android 离线下载前台服务保活监听
+    // 全局激活 Android 离线下载前台服务保活监听与局域网 Web 控制台
     ref.watch(downloadForegroundBridgeProvider);
+    ref.watch(lanWebConsoleProvider);
     final themeMode =
         ref.watch(appSettingsProvider).value?.themeMode ?? ThemeMode.system;
     final router = ref.watch(appRouterProvider);

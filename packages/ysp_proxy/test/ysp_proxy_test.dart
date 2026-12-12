@@ -616,6 +616,24 @@ seg0.ts
         expect(lanLocalUrl, startsWith('$lanBase/mount/'));
         expect(lanLocalUrl, endsWith('/lan_clip.mp4'));
       }
+
+      // 3. 验证扩展回退处理器可接管自定义 Web 控制台与 API 路由且不影响 /proxy
+      proxy.setFallbackHandler((request) async {
+        if (request.uri.path == '/api/ping') {
+          request.response.statusCode = HttpStatus.ok;
+          request.response.write('pong');
+          await request.response.close();
+          return true;
+        }
+        return false;
+      });
+      final pingRes = await client.get<String>(
+        '${proxy.baseUrl}/api/ping',
+        options: Options(responseType: ResponseType.plain),
+      );
+      expect(pingRes.statusCode, equals(200));
+      expect(pingRes.data, equals('pong'));
+      proxy.setFallbackHandler(null);
     });
   });
 }

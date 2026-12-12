@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -350,15 +350,15 @@ class _MinePageState extends ConsumerState<MinePage> {
               const Divider(height: 1, indent: 16, endIndent: 16),
               SwitchListTile.adaptive(
                 title: const Text(
-                  '局域网流媒体共享',
+                  '局域网 Web 控制台与媒体共享',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 subtitle: Text(
                   settings.allowLanProxy
                       ? (_lanBaseUrl != null
-                          ? '允许同 Wi-Fi 设备/投屏访问：$_lanBaseUrl'
-                          : '已开启，允许局域网设备与 DLNA 投屏访问')
+                          ? '同 Wi-Fi 浏览器打开可搜索/选集播放：$_lanBaseUrl'
+                          : '已开启，允许同 Wi-Fi 浏览器与 DLNA 投屏访问')
                       : '仅本机回环（127.0.0.1），关闭局域网访问',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -367,6 +367,33 @@ class _MinePageState extends ConsumerState<MinePage> {
                 value: settings.allowLanProxy,
                 onChanged: _toggleLanProxy,
               ),
+              if (settings.allowLanProxy && _lanBaseUrl != null) ...[
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                ListTile(
+                  leading: const Icon(Icons.language_rounded),
+                  title: const Text(
+                    '局域网 Web 控制台地址',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    '$_lanBaseUrl（iPhone Safari 可添加到主屏幕当 App 用）',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: colors.subtleText, fontSize: 12),
+                  ),
+                  trailing: FilledButton.tonal(
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: _lanBaseUrl!));
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('已复制控制台地址：$_lanBaseUrl')),
+                      );
+                    },
+                    child: const Text('复制'),
+                  ),
+                ),
+              ],
               const Divider(height: 1, indent: 16, endIndent: 16),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),

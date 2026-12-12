@@ -11,6 +11,7 @@ import '../database/app_database.dart';
 import '../downloads/download_foreground_bridge.dart';
 import '../downloads/download_models.dart';
 import '../js/flutter_js_bridge.dart';
+import '../lan/lan_web_console_handler.dart';
 import '../settings/app_settings.dart';
 import '../storage/device_storage_service.dart';
 import '../window/desktop_window_service.dart';
@@ -212,6 +213,21 @@ final downloadForegroundBridgeProvider = Provider<DownloadForegroundBridge>((
   final bridge = DownloadForegroundBridge(downloadService);
   ref.onDispose(bridge.dispose);
   return bridge;
+});
+
+/// 局域网 Web 控制台与 JSON API 挂载器（挂载到 LocalMediaProxyServer，供同 Wi-Fi 浏览器选源/搜索/选集/播放）。
+final lanWebConsoleProvider = Provider<LanWebConsoleHandler>((ref) {
+  final db = ref.watch(appDatabaseProvider);
+  final exec = ref.watch(sourceExecutionServiceProvider);
+  final proxy = ref.watch(mediaProxyProvider);
+  final handler = LanWebConsoleHandler(
+    database: db,
+    executionService: exec,
+    proxyServer: proxy,
+  );
+  proxy.setFallbackHandler(handler.handleRequest);
+  ref.onDispose(() => proxy.setFallbackHandler(null));
+  return handler;
 });
 
 /// 开源 DLNA 局域网投屏控制服务。
