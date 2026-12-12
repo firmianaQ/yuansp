@@ -379,7 +379,7 @@ void main() {
       player.debugCompletePlayback();
       await _step(tester);
       expect(player.starts, hasLength(1));
-      final next = find.text('下一集').first;
+      final next = find.byKey(const ValueKey('series-next'));
       await tester.ensureVisible(next);
       await tester.tap(next);
       await _step(tester);
@@ -482,7 +482,9 @@ void main() {
       await tester.pump();
       expect(find.byType(VideoDetailPlayerPage), findsOneWidget);
 
-      final episodeControl = find.widgetWithText(TextButton, '选集').first;
+      final episodeControl = find.byKey(
+        const ValueKey('series-episode-picker'),
+      );
       await tester.ensureVisible(episodeControl);
       await tester.tap(episodeControl);
       await _step(tester);

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:drift/drift.dart' as drift;
 import 'package:material_ui/material_ui.dart';
@@ -33,6 +34,7 @@ final windowsSeriesControllerFactoryProvider = Provider<WindowsSeriesControllerF
   (ref) => (settings, onEpisodeEnd) => YspPlayerController(
     initialSettings: settings,
     onEpisodeEndAutoNext: onEpisodeEnd,
+    windowsSeriesRecovery: true,
   ),
 );
 
@@ -461,7 +463,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
         downloadService: downloader,
       );
       if (_windowsSeries && mounted && !_windowsReturning) {
-        _windowsStreamOpened = _playerController.errorMessage == null;
+        _windowsStreamOpened = true;
       }
       await _saveWatchHistory();
     } catch (e) {
@@ -501,7 +503,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
         (!_windowsStreamOpened || ep == null ||
             _playerController.hasPendingStartPosition ||
             _playerController.duration <= Duration.zero ||
-            _playerController.errorMessage != null)) {
+            !_playerController.hasConfirmedPlayback)) {
       return;
     }
     final cover = _detail?.cover ?? widget.args.item?.cover;
@@ -793,6 +795,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_windowsSeries) ref.watch(appSettingsProvider);
     final theme = Theme.of(context);
     final isWide = MediaQuery.sizeOf(context).width >= 840;
     final useWideTree = isWide || _isDesktopFullscreen;
@@ -890,6 +893,32 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
 
   /// 窄屏（< 840dp）上下布局：16:9 影院播放器 + 可滚动详情与线路选集
   Widget _buildMobilePortraitLayout(ThemeData theme) {
+    if (_windowsSeries) {
+      return LayoutBuilder(
+        builder: (context, box) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: math.min(box.maxWidth * 9 / 16, box.maxHeight * .68),
+              child: _buildPlayerBox(showBackButton: true),
+            ),
+            Material(
+              color: theme.colorScheme.surface,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                child: Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: _windowsPlaybackActions(),
+                ),
+              ),
+            ),
+            Expanded(child: _buildDetailsBody(theme, isWide: false)),
+          ],
+        ),
+      );
+    }
     return Column(
       children: [
         Container(
@@ -1107,7 +1136,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
 
           const SizedBox(height: 14),
           if (!isWide) ...[
-            _buildActionBar(theme),
+            _buildActionBar(theme, includeSeriesActions: !_windowsSeries),
             const SizedBox(height: 16),
             _buildRoutesAndEpisodesSection(theme, isCompactDrawer: false),
             const SizedBox(height: 16),
@@ -1306,9 +1335,45 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
     );
   }
 
-  Widget _buildActionBar(ThemeData theme) {
+  List<Widget> _windowsPlaybackActions() {
+    final legacyKeys =
+        ref.read(appSettingsProvider).value?.windowsSeriesLegacyKeys ?? false;
+    return [
+      FilledButton.tonalIcon(
+        key: const ValueKey('series-episode-picker'),
+        onPressed: _routes.isEmpty ? null : _openAllEpisodesModal,
+        icon: const Icon(Icons.list_rounded),
+        label: const Text('选集'),
+      ),
+      if (_hasNextEpisode)
+        FilledButton.tonalIcon(
+          key: const ValueKey('series-next'),
+          onPressed: _windowsChangingEpisode ? null : _playNextEpisode,
+          icon: const Icon(Icons.skip_next_rounded),
+          label: const Text('下一集'),
+        ),
+      ListenableBuilder(
+        listenable: _playerController,
+        builder: (context, _) => FilterChip(
+          label: const Text('自动播放下一集'),
+          selected: _playerController.autoPlayNext,
+          onSelected: (value) {
+            _playerController.setAutoPlayNext(value);
+            unawaited(ref.read(appSettingsProvider.notifier)
+                .updateSettings((settings) => settings.copyWith(autoPlayNext: value)));
+          },
+        ),
+      ),
+      if (!legacyKeys)
+        const Tooltip(
+          message: '画布：空格/Enter 播放或暂停；方向键跳转十秒/调音量；M 静音；F 全屏；Esc 退出全屏。Alt+← 返回。',
+          child: Icon(Icons.keyboard_outlined),
+        ),
+    ];
+  }
+
+  Widget _buildActionBar(ThemeData theme, {bool includeSeriesActions = true}) {
     final originUrl = _detail?.originUrl;
-    if (_windowsSeries) ref.watch(appSettingsProvider);
     return StreamBuilder<bool>(
       stream: _db.watchIsFavorite(widget.args.source.id, _videoId),
       initialData: false,
@@ -1318,36 +1383,8 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            if (_windowsSeries) ...[
-              FilledButton.tonalIcon(
-                onPressed: _routes.isEmpty ? null : _openAllEpisodesModal,
-                icon: const Icon(Icons.list_rounded),
-                label: const Text('选集'),
-              ),
-              if (_hasNextEpisode)
-                FilledButton.tonalIcon(
-                  onPressed: _windowsChangingEpisode ? null : _playNextEpisode,
-                  icon: const Icon(Icons.skip_next_rounded),
-                  label: const Text('下一集'),
-                ),
-              ListenableBuilder(
-                listenable: _playerController,
-                builder: (context, _) => FilterChip(
-                  label: const Text('自动播放下一集'),
-                  selected: _playerController.autoPlayNext,
-                  onSelected: (value) {
-                    _playerController.setAutoPlayNext(value);
-                    unawaited(ref.read(appSettingsProvider.notifier)
-                        .updateSettings((settings) => settings.copyWith(autoPlayNext: value)));
-                  },
-                ),
-              ),
-              if (!(ref.read(appSettingsProvider).value?.windowsSeriesLegacyKeys ?? false))
-                const Tooltip(
-                  message: '画布：空格/Enter 播放或暂停；方向键跳转十秒/调音量；M 静音；F 全屏；Esc 退出全屏。Alt+← 返回。',
-                  child: Icon(Icons.keyboard_outlined),
-                ),
-            ],
+            if (_windowsSeries && includeSeriesActions)
+              ..._windowsPlaybackActions(),
             FilledButton.tonalIcon(
               onPressed: _toggleFavorite,
               icon: Icon(

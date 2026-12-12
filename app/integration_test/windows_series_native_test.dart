@@ -181,6 +181,7 @@ void main() {
             final player = YspPlayerController(
               initialSettings: settings,
               onEpisodeEndAutoNext: next,
+              windowsSeriesRecovery: true,
             );
             players.add(player);
             return player;
@@ -273,6 +274,11 @@ void main() {
         await player.videoController!.waitUntilFirstFrameRendered.timeout(
           const Duration(seconds: 8),
         );
+        await _wait(
+          tester,
+          () => player.hasConfirmedPlayback && player.errorMessage == null,
+          '原生出帧后不留软件解码降级警告遮罩',
+        );
 
         if (keyboard) {
           await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
@@ -297,7 +303,7 @@ void main() {
         } else {
           await _click(tester, find.widgetWithText(FilterChip, '自动播放下一集'));
           expect(player.autoPlayNext, isFalse);
-          final next = find.text('下一集').first;
+          final next = find.byKey(const ValueKey('series-next'));
           await _click(tester, next);
           await _wait(
             tester,
@@ -319,7 +325,11 @@ void main() {
         );
         final savedEpisode = keyboard ? 'ep2' : 'ep3';
         final saved = await db.getWatchHistory(_source.id, _item.id);
-        expect(saved?.episodeId, savedEpisode);
+        expect(
+          saved?.episodeId,
+          savedEpisode,
+          reason: '有真实出帧和播放进度时，降级诊断不得阻断历史保存',
+        );
         expect(saved?.positionMs, greaterThanOrEqualTo(keyboard ? 10000 : 500));
         if (keyboard) {
           await _chord(

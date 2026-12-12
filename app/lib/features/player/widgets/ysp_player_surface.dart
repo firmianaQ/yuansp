@@ -30,6 +30,7 @@ class YspPlayerController extends ChangeNotifier {
     AppSettings? initialSettings,
     this.onToast,
     this.onEpisodeEndAutoNext,
+    this.windowsSeriesRecovery = false,
   }) {
     if (initialSettings != null) {
       _skipIntroSec = initialSettings.defaultSkipIntroSec;
@@ -49,6 +50,13 @@ class YspPlayerController extends ChangeNotifier {
 
   /// 当播放结束或触发跳过片尾时，请求切换下一集的回调。
   VoidCallback? onEpisodeEndAutoNext;
+
+  /// A successful decoder fallback must not prevent Windows series progress
+  /// from being shown or saved. Keep legacy playback unchanged elsewhere.
+  final bool windowsSeriesRecovery;
+  bool _confirmedPlayback = false;
+  Duration _lastTransportPosition = Duration.zero;
+  Duration? _confirmExactStartPosition;
 
   mk.Player? _player;
   mkv.VideoController? _videoController;
@@ -118,7 +126,10 @@ class YspPlayerController extends ChangeNotifier {
   Duration get duration => _duration;
 
   /// Avoid replacing a valid resume position before the backend applies it.
-  bool get hasPendingStartPosition => _pendingSeek != null;
+  bool get hasPendingStartPosition =>
+      _pendingSeek != null || _confirmExactStartPosition != null;
+
+  bool get hasConfirmedPlayback => _confirmedPlayback;
 
   /// 已缓冲位置。
   Duration get buffer => _buffer;
@@ -229,6 +240,22 @@ class YspPlayerController extends ChangeNotifier {
   void _attachListeners(mk.Player player) {
     _subs.add(
       player.stream.position.listen((pos) {
+        if (windowsSeriesRecovery) {
+          final pending = _confirmExactStartPosition;
+          if (pending != null &&
+              (pos - pending).abs() <= const Duration(milliseconds: 750)) {
+            _confirmExactStartPosition = null;
+          }
+          final advancing = pos > _lastTransportPosition;
+          _lastTransportPosition = pos;
+          // mpv also sends software-fallback warnings via stream.error.
+          // Advance on the actual engine clock, not the optimistic UI seek.
+          if (advancing && _playing && _duration > Duration.zero &&
+              pos > Duration.zero && _confirmExactStartPosition == null) {
+            _confirmedPlayback = true;
+            _errorMessage = null;
+          }
+        }
         _position = pos;
         _handlePositionAutomation(pos);
         _safeNotify();
@@ -323,6 +350,9 @@ class YspPlayerController extends ChangeNotifier {
       _pendingSeekIsExact = false;
       _pendingSkipIntro = false;
       if (exact || target < _duration - const Duration(seconds: 2)) {
+        if (exact && windowsSeriesRecovery) {
+          _confirmExactStartPosition = target > _duration ? _duration : target;
+        }
         seek(target);
       }
       return;
@@ -397,6 +427,9 @@ class YspPlayerController extends ChangeNotifier {
     _selectedSubtitleIndex = -1;
     _danmakuItems = danmaku;
     _errorMessage = null;
+    _confirmedPlayback = false;
+    _lastTransportPosition = Duration.zero;
+    _confirmExactStartPosition = null;
     _outroTriggeredForCurrent = false;
     _completionNotified = false;
     _usingLocalCache = forceLocalCache;
@@ -1006,7 +1039,10 @@ class YspPlayerController extends ChangeNotifier {
     bool? playing,
     bool clearError = true,
   }) {
-    if (position != null) _position = position;
+    if (position != null) {
+      _position = position;
+      if (position > Duration.zero) _confirmedPlayback = true;
+    }
     if (duration != null) _duration = duration;
     if (playing != null) _playing = playing;
     if (clearError) _errorMessage = null;
