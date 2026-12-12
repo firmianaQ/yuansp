@@ -204,9 +204,67 @@ jobs:
           path: ${{ steps.flutter.outputs.PUB-CACHE-PATH }}
           key: ${{ steps.pub-cache.outputs.cache-primary-key }}
 
+  build-ios:
+    name: 构建 iOS 未签名 IPA
+    runs-on: macos-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+
+      - name: 配置 Flutter
+        id: flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+          pub-cache: false
+
+      - name: 恢复 Pub 依赖缓存
+        id: pub-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.flutter.outputs.PUB-CACHE-PATH }}
+          key: ios-pub-${{ steps.flutter.outputs.VERSION }}-${{ hashFiles('app/pubspec.yaml', 'app/pubspec.lock', 'packages/*/pubspec.yaml') }}
+          restore-keys: |
+            ios-pub-${{ steps.flutter.outputs.VERSION }}-
+            ios-pub-
+
+      - name: 缓存 CocoaPods
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            app/ios/Pods
+          key: ios-pods-${{ hashFiles('app/ios/Podfile', 'app/ios/Podfile.lock', 'app/pubspec.lock') }}
+          restore-keys: |
+            ios-pods-
+
+      - name: 构建未签名 iOS IPA
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build ios --release --no-codesign
+          rm -rf build/ios/ipa
+          mkdir -p build/ios/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ios/ipa/Payload/
+          (cd build/ios/ipa && zip -qry ../yuansp-ios-unsigned.ipa Payload)
+
+      - name: 上传 iOS 未签名构建产物
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-ipa
+          path: app/build/ios/yuansp-ios-unsigned.ipa
+
+      - name: 保存 Pub 依赖缓存
+        if: always() && !cancelled() && steps.pub-cache.outcome == 'success' && steps.pub-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ steps.flutter.outputs.PUB-CACHE-PATH }}
+          key: ${{ steps.pub-cache.outputs.cache-primary-key }}
+
   publish-release:
     name: 发布 GitHub Release
-    needs: [ build-android, build-macos, build-windows ]
+    needs: [ build-android, build-macos, build-windows, build-ios ]
     runs-on: ubuntu-latest
     steps:
       - name: 下载全部产物
@@ -223,3 +281,4 @@ jobs:
             artifacts/android-apks/*.apk
             artifacts/macos-bundle/*.zip
             artifacts/windows-bundle/*.zip
+            artifacts/ios-ipa/*.ipa

@@ -1,0 +1,98 @@
+name: Build iOS (Unsigned IPA)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: 'Build mode (release or debug)'
+        required: false
+        default: 'release'
+        type: choice
+        options:
+          - release
+          - debug
+  push:
+    branches: [ main ]
+    paths:
+      - 'app/**'
+      - 'packages/**'
+      - '.github/workflows/build-ios.yml'
+
+concurrency:
+  group: build-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    name: Build iOS Unsigned IPA
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Flutter
+        id: flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+          pub-cache: false
+
+      - name: Restore Pub dependencies
+        id: pub-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.flutter.outputs.PUB-CACHE-PATH }}
+          key: ios-pub-${{ steps.flutter.outputs.VERSION }}-${{ hashFiles('app/pubspec.yaml', 'app/pubspec.lock', 'packages/*/pubspec.yaml') }}
+          restore-keys: |
+            ios-pub-${{ steps.flutter.outputs.VERSION }}-
+            ios-pub-
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            app/ios/Pods
+          key: ios-pods-${{ hashFiles('app/ios/Podfile', 'app/ios/Podfile.lock', 'app/pubspec.lock') }}
+          restore-keys: |
+            ios-pods-
+
+      - name: Install Flutter dependencies
+        working-directory: app
+        run: flutter pub get
+
+      - name: Build unsigned iOS app
+        working-directory: app
+        run: |
+          MODE="${{ inputs.build_mode || 'release' }}"
+          flutter build ios --"$MODE" --no-codesign
+
+      - name: Package unsigned IPA
+        working-directory: app
+        run: |
+          MODE="${{ inputs.build_mode || 'release' }}"
+          IPA_NAME="yuansp-ios-unsigned-${MODE}.ipa"
+          rm -rf build/ios/ipa
+          mkdir -p build/ios/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ios/ipa/Payload/
+          (cd build/ios/ipa && zip -qry "../${IPA_NAME}" Payload)
+          (cd build/ios && shasum -a 256 "${IPA_NAME}" > SHA256SUMS.txt)
+          cat build/ios/SHA256SUMS.txt
+
+      - name: Upload iOS unsigned IPA artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: yuansp-ios-unsigned-${{ inputs.build_mode || 'release' }}
+          path: |
+            app/build/ios/yuansp-ios-unsigned-*.ipa
+            app/build/ios/SHA256SUMS.txt
+          retention-days: 14
+
+      - name: Save Pub dependencies
+        if: always() && !cancelled() && steps.pub-cache.outcome == 'success' && steps.pub-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ steps.flutter.outputs.PUB-CACHE-PATH }}
+          key: ${{ steps.pub-cache.outputs.cache-primary-key }}
