@@ -70,7 +70,9 @@ class BackupSnapshot {
       'schemaVersion': schemaVersion,
       'exportedAt': exportedAt.toUtc().toIso8601String(),
       'appVersion': appVersion,
-      if (settings != null) 'settings': settings!.toJson(),
+      if (settings != null)
+        'settings': (Map<String, dynamic>.from(settings!.toJson())
+          ..remove('githubToken')),
       'repos': repos.map(_repoToJson).toList(growable: false),
       'sources': sources.map(_sourceToJson).toList(growable: false),
       'favorites': favorites.map(_favoriteToJson).toList(growable: false),
@@ -492,7 +494,13 @@ class BackupRestoreService {
         await writeSettings!(snapshot.settings!);
         settingsRestored = true;
       } else if (settingsNotifier != null) {
-        await settingsNotifier!.updateSettings((_) => snapshot.settings!);
+        await settingsNotifier!.updateSettings(
+          (current) => snapshot.settings!.copyWith(
+            githubToken: snapshot.settings!.githubToken.isNotEmpty
+                ? snapshot.settings!.githubToken
+                : current.githubToken,
+          ),
+        );
         settingsRestored = true;
       }
     }

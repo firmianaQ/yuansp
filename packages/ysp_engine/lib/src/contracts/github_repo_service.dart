@@ -54,10 +54,11 @@ class GitHubReleaseAsset {
 
 /// GitHub 源仓库拉取、镜像容灾与软件更新检查服务契约。
 abstract class GitHubRepoService {
-  /// 拉取并解析远程源仓库索引文件（自动使用镜像列表轮询容灾）。
+  /// 拉取并解析远程源仓库索引文件（自动使用镜像列表轮询容灾，支持可选 GitHub 私有仓库令牌）。
   Future<RepositoryManifest> fetchRepository(
     String url, {
     List<String> mirrors = const [],
+    String? authToken,
   });
 
   /// 拉取单个源完整清单并执行可选的 SHA-256 完整性校验。
@@ -66,6 +67,7 @@ abstract class GitHubRepoService {
     String? baseRepoUrl,
     List<String> mirrors = const [],
     bool verifySha256 = true,
+    String? authToken,
   });
 
   /// 查询指定 GitHub 仓库（如 owner/repo）的最新 Release 并与当前版本比较。
@@ -73,6 +75,7 @@ abstract class GitHubRepoService {
     String ownerRepo,
     String currentVersion, {
     List<String> mirrors = const [],
+    String? authToken,
   });
 
   /// 探测单个镜像加速前缀的往返延迟（毫秒）；失败返回 null。

@@ -9,6 +9,7 @@ import '../../../core/navigation/app_routes.dart';
 import '../../../core/providers/app_providers.dart';
 import '../widgets/add_network_source_sheet.dart';
 import '../widgets/download_source_scanner_sheet.dart';
+import '../widgets/repo_subscription_sheet.dart';
 
 /// 二级「视频源」中心：优先展示 NAS / WebDAV / SMB / FTP / Emby / Jellyfin / Plex / M3U 等正规协议，
 /// 将 JS 脚本与 JSON 解析置于底部「高级扩展」中提高使用门槛。
@@ -416,6 +417,12 @@ class SourcesHubPage extends ConsumerWidget {
           const SizedBox(height: 8),
           _ProtocolGroupCard(
             items: [
+              _ProtocolEntryItem(
+                icon: Icons.cloud_sync_rounded,
+                title: '订阅源仓库',
+                subtitle: '拉取远程索引并一键更新（支持私有仓库）',
+                onTap: () => showRepoSubscriptionSheet(context),
+              ),
               _ProtocolEntryItem(
                 icon: Icons.javascript_rounded,
                 title: 'JS 脚本',

@@ -188,6 +188,150 @@ void main() {
       expect(latency, isNotNull);
       expect(latency, greaterThanOrEqualTo(0));
     });
+
+    test('支持私有 GitHub 仓库 PAT 鉴权、blob 链接规范化且绝不向第三方镜像泄露令牌', () async {
+      expect(
+        GitHubRepoServiceImpl.normalizeGitHubRawUrl(
+          'https://github.com/org/private-sources/blob/main/registry/index.json',
+        ),
+        equals(
+          'https://raw.githubusercontent.com/org/private-sources/main/registry/index.json',
+        ),
+      );
+      expect(
+        GitHubRepoServiceImpl.isOfficialGitHubUrl(
+          'https://raw.githubusercontent.com/org/repo/main/registry/index.json',
+        ),
+        isTrue,
+      );
+      expect(
+        GitHubRepoServiceImpl.isOfficialGitHubUrl(
+          'http://raw.githubusercontent.com/org/repo/main/registry/index.json',
+        ),
+        isFalse,
+      );
+      expect(
+        GitHubRepoServiceImpl.isOfficialGitHubUrl(
+          'https://mirror.ghproxy.com/https://raw.githubusercontent.com/org/repo/main/index.json',
+        ),
+        isFalse,
+      );
+
+      final directFirst = GitHubRepoServiceImpl.buildCandidateUrls(
+        'https://raw.githubusercontent.com/org/repo/main/registry/index.json',
+        const ['https://mirror.ghproxy.com/'],
+        preferDirect: true,
+      );
+      expect(
+        directFirst.first,
+        equals(
+          'https://raw.githubusercontent.com/org/repo/main/registry/index.json',
+        ),
+      );
+
+      const expectedToken = 'github_pat_test_secret_123';
+      final privateSourceJson = jsonEncode({
+        'id': 'private.demo',
+        'name': '私有测试源',
+        'version': '1.0.0',
+        'engineType': 'catalog',
+        'config': {
+          'items': [
+            {'id': 'v1', 'title': '私有视频'},
+          ],
+        },
+      });
+      final privateSha = ManifestValidator.computeSha256Text(privateSourceJson);
+      final receivedAuthHeaders = <String, String?>{};
+
+      mockServer.listen((req) async {
+        final path = req.uri.path;
+        final auth = req.headers.value(HttpHeaders.authorizationHeader);
+        receivedAuthHeaders[path] = auth;
+
+        if (path.startsWith('/mirror/')) {
+          req.response.statusCode = HttpStatus.notFound;
+          await req.response.close();
+          return;
+        }
+        if (auth != 'Bearer $expectedToken') {
+          req.response.statusCode = HttpStatus.notFound;
+          await req.response.close();
+          return;
+        }
+        if (path == '/org/private/main/registry/index.json') {
+          req.response.write(
+            jsonEncode({
+              'id': 'org.private',
+              'name': '私有仓库',
+              'sources': [
+                {
+                  'id': 'private.demo',
+                  'name': '私有测试源',
+                  'version': '1.0.0',
+                  'engineType': 'catalog',
+                  'url': '../sources/private.ysp.json',
+                  'sha256': privateSha,
+                },
+              ],
+            }),
+          );
+        } else if (path == '/org/private/main/sources/private.ysp.json') {
+          req.response.write(privateSourceJson);
+        } else {
+          req.response.statusCode = HttpStatus.notFound;
+        }
+        await req.response.close();
+      });
+
+      // 未将 127.0.0.1 加入可信主机时，令牌绝不会被发送出去
+      final untrustedService = GitHubRepoServiceImpl(
+        authTokenProvider: () => expectedToken,
+      );
+      addTearDown(untrustedService.dispose);
+      await expectLater(
+        () => untrustedService.fetchRepository(
+          '$mockBase/org/private/main/registry/index.json',
+        ),
+        throwsA(isA<YspException>()),
+      );
+      expect(
+        receivedAuthHeaders['/org/private/main/registry/index.json'],
+        isNull,
+      );
+
+      // 仅对可信主机直连附带 Bearer 令牌，同时测试 ../sources/ 相对路径解析与 SHA-256 校验
+      final trustedService = GitHubRepoServiceImpl(
+        authTokenProvider: () => expectedToken,
+        extraTrustedAuthHosts: const {'127.0.0.1'},
+      );
+      addTearDown(trustedService.dispose);
+
+      final repo = await trustedService.fetchRepository(
+        '$mockBase/org/private/main/registry/index.json',
+        mirrors: ['$mockBase/mirror/{url}'],
+      );
+      expect(repo.id, equals('org.private'));
+      expect(repo.sources, hasLength(1));
+      expect(
+        repo.sources.first.url,
+        equals('$mockBase/org/private/main/sources/private.ysp.json'),
+      );
+      expect(
+        receivedAuthHeaders['/org/private/main/registry/index.json'],
+        equals('Bearer $expectedToken'),
+      );
+
+      final manifest = await trustedService.fetchSourceContent(
+        repo.sources.first,
+        mirrors: ['$mockBase/mirror/{url}'],
+      );
+      expect(manifest.id, equals('private.demo'));
+      expect(
+        receivedAuthHeaders['/org/private/main/sources/private.ysp.json'],
+        equals('Bearer $expectedToken'),
+      );
+    });
   });
 
   group('OfflineDownloadServiceImpl 离线下载测试', () {

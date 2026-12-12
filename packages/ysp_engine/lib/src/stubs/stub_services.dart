@@ -102,6 +102,7 @@ class StubGitHubRepoService implements GitHubRepoService {
   Future<RepositoryManifest> fetchRepository(
     String url, {
     List<String> mirrors = const [],
+    String? authToken,
   }) async =>
       const RepositoryManifest(id: 'stub', name: '占位仓库');
 
@@ -111,6 +112,7 @@ class StubGitHubRepoService implements GitHubRepoService {
     String? baseRepoUrl,
     List<String> mirrors = const [],
     bool verifySha256 = true,
+    String? authToken,
   }) async {
     throw const YspException(
       YspErrorCode.notFound,
@@ -123,6 +125,7 @@ class StubGitHubRepoService implements GitHubRepoService {
     String ownerRepo,
     String currentVersion, {
     List<String> mirrors = const [],
+    String? authToken,
   }) async =>
       null;
 

@@ -13,6 +13,8 @@ class GitHubRepoServiceImpl implements GitHubRepoService {
     String probeTargetUrl =
         'https://raw.githubusercontent.com/octocat/Spoon-Knife/main/README.md',
     String defaultUserAgent = 'YuanSP-Client/2.0',
+    String? Function()? authTokenProvider,
+    Set<String> extraTrustedAuthHosts = const {},
   })  : _dio = dio ??
             Dio(
               BaseOptions(
@@ -25,7 +27,12 @@ class GitHubRepoServiceImpl implements GitHubRepoService {
         _ownsDio = dio == null,
         _defaultMirrors = defaultMirrors,
         _probeTargetUrl = probeTargetUrl,
-        _defaultUserAgent = defaultUserAgent;
+        _defaultUserAgent = defaultUserAgent,
+        _authTokenProvider = authTokenProvider,
+        _extraTrustedAuthHosts = extraTrustedAuthHosts
+            .map((h) => h.trim().toLowerCase())
+            .where((h) => h.isNotEmpty)
+            .toSet();
 
   static const Set<String> _githubHosts = {
     'raw.githubusercontent.com',
@@ -41,6 +48,46 @@ class GitHubRepoServiceImpl implements GitHubRepoService {
   final List<String> _defaultMirrors;
   final String _probeTargetUrl;
   final String _defaultUserAgent;
+  final String? Function()? _authTokenProvider;
+  final Set<String> _extraTrustedAuthHosts;
+
+  /// 将 `github.com/<owner>/<repo>/blob/<ref>/<path>` 自动规范化为 raw 直链。
+  static String normalizeGitHubRawUrl(String url) {
+    final trimmed = url.trim();
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || uri.host.toLowerCase() != 'github.com') {
+      return trimmed;
+    }
+    final segments = uri.pathSegments;
+    if (segments.length >= 5 && segments[2] == 'blob') {
+      final owner = segments[0];
+      final repo = segments[1];
+      final rest = segments.sublist(3).join('/');
+      return 'https://raw.githubusercontent.com/$owner/$repo/$rest';
+    }
+    return trimmed;
+  }
+
+  /// 判断目标 URL 是否为官方 GitHub HTTPS 域（仅官方域允许附带 GitHub PAT 令牌）。
+  static bool isOfficialGitHubUrl(String url) {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null || uri.scheme.toLowerCase() != 'https') {
+      return false;
+    }
+    return _githubHosts.contains(uri.host.toLowerCase());
+  }
+
+  bool _canAttachAuthToken(String candidateUrl) {
+    if (isOfficialGitHubUrl(candidateUrl)) {
+      return true;
+    }
+    if (_extraTrustedAuthHosts.isEmpty) {
+      return false;
+    }
+    final uri = Uri.tryParse(candidateUrl.trim());
+    final host = uri?.host.toLowerCase() ?? '';
+    return host.isNotEmpty && _extraTrustedAuthHosts.contains(host);
+  }
 
   /// 将 GitHub 原始 URL 转换为镜像加速地址。
   ///
@@ -74,10 +121,14 @@ class GitHubRepoServiceImpl implements GitHubRepoService {
   }
 
   /// 按镜像列表与直连兜底顺序构造去重后的候选访问 URL 列表。
+  ///
+  /// 当 [preferDirect] 为 true（例如已配置私有仓库访问令牌时），优先直连原地址，
+  /// 避免公共镜像代理无法访问私有仓库或拖慢容灾。
   static List<String> buildCandidateUrls(
     String targetUrl,
-    List<String> mirrors,
-  ) {
+    List<String> mirrors, {
+    bool preferDirect = false,
+  }) {
     final candidates = <String>[];
     final seen = <String>{};
 
@@ -85,6 +136,10 @@ class GitHubRepoServiceImpl implements GitHubRepoService {
       if (candidate.isNotEmpty && seen.add(candidate)) {
         candidates.add(candidate);
       }
+    }
+
+    if (preferDirect) {
+      addUrl(targetUrl);
     }
 
     for (final mirror in mirrors) {
@@ -105,11 +160,14 @@ class GitHubRepoServiceImpl implements GitHubRepoService {
   Future<RepositoryManifest> fetchRepository(
     String url, {
     List<String> mirrors = const [],
+    String? authToken,
   }) async {
+    final normalizedUrl = normalizeGitHubRawUrl(url);
     final effectiveMirrors = mirrors.isNotEmpty ? mirrors : _defaultMirrors;
     final rawText = await _fetchWithFailover(
-      url,
+      normalizedUrl,
       mirrors: effectiveMirrors,
+      authToken: authToken,
     );
 
     final dynamic decoded;
@@ -130,7 +188,7 @@ class GitHubRepoServiceImpl implements GitHubRepoService {
     }
 
     final parsed = RepositoryManifest.fromJson(JsonHelpers.asMap(decoded));
-    final baseUri = Uri.tryParse(url.trim());
+    final baseUri = Uri.tryParse(normalizedUrl);
 
     // 将相对源清单地址解析为基于索引文件的绝对 URL
     final normalizedSources = parsed.sources.map((entry) {
@@ -182,15 +240,19 @@ class GitHubRepoServiceImpl implements GitHubRepoService {
     String? baseRepoUrl,
     List<String> mirrors = const [],
     bool verifySha256 = true,
+    String? authToken,
   }) async {
-    final baseUri =
-        baseRepoUrl != null ? Uri.tryParse(baseRepoUrl.trim()) : null;
-    final targetUrl = _resolveRelativeUrl(entry.url, baseUri);
+    final baseUri = baseRepoUrl != null
+        ? Uri.tryParse(normalizeGitHubRawUrl(baseRepoUrl))
+        : null;
+    final targetUrl =
+        normalizeGitHubRawUrl(_resolveRelativeUrl(entry.url, baseUri));
     final effectiveMirrors = mirrors.isNotEmpty ? mirrors : _defaultMirrors;
 
     final rawText = await _fetchWithFailover(
       targetUrl,
       mirrors: effectiveMirrors,
+      authToken: authToken,
     );
 
     final expectedSha = entry.sha256?.trim();
@@ -244,6 +306,7 @@ class GitHubRepoServiceImpl implements GitHubRepoService {
     String ownerRepo,
     String currentVersion, {
     List<String> mirrors = const [],
+    String? authToken,
   }) async {
     final cleanedRepo = ownerRepo.trim().replaceAll(RegExp(r'^/+|/+$'), '');
     if (cleanedRepo.isEmpty || !cleanedRepo.contains('/')) {
@@ -259,6 +322,7 @@ class GitHubRepoServiceImpl implements GitHubRepoService {
         mirrors: effectiveMirrors,
         extraHeaders: const {'Accept': 'application/vnd.github+json'},
         allowNotFoundNull: true,
+        authToken: authToken,
       );
     } on YspException catch (e) {
       if (e.code == YspErrorCode.notFound) return null;
@@ -356,18 +420,36 @@ class GitHubRepoServiceImpl implements GitHubRepoService {
     required List<String> mirrors,
     Map<String, String> extraHeaders = const {},
     bool allowNotFoundNull = false,
+    String? authToken,
   }) async {
-    final candidates = buildCandidateUrls(targetUrl, mirrors);
+    final resolvedToken = (authToken ?? _authTokenProvider?.call() ?? '').trim();
+    final preferDirect =
+        resolvedToken.isNotEmpty && _canAttachAuthToken(targetUrl);
+    final candidates = buildCandidateUrls(
+      targetUrl,
+      mirrors,
+      preferDirect: preferDirect,
+    );
     Object? lastError;
     var hasTimeout = false;
     var lastStatusCode = 0;
 
     for (final candidate in candidates) {
       try {
+        final headers = <String, String>{
+          'User-Agent': _defaultUserAgent,
+          ...extraHeaders,
+        };
+        // 安全约束：绝不向第三方公开镜像站发送 GitHub PAT，仅对直连可信 GitHub 域附带认证头
+        if (resolvedToken.isNotEmpty &&
+            candidate == targetUrl &&
+            _canAttachAuthToken(candidate)) {
+          headers['Authorization'] = 'Bearer $resolvedToken';
+        }
         final resp = await _dio.get<String>(
           candidate,
           options: Options(
-            headers: {'User-Agent': _defaultUserAgent, ...extraHeaders},
+            headers: headers,
             responseType: ResponseType.plain,
             validateStatus: (_) => true,
           ),
@@ -401,6 +483,13 @@ class GitHubRepoServiceImpl implements GitHubRepoService {
       throw YspException(
         YspErrorCode.networkTimeout,
         '请求 GitHub 资源超时，所有候选镜像均未响应: $targetUrl',
+        cause: lastError,
+      );
+    }
+    if (lastStatusCode == 401 || lastStatusCode == 403) {
+      throw YspException(
+        YspErrorCode.networkUnreachable,
+        '访问远程资源鉴权失败 (HTTP $lastStatusCode)，请检查 GitHub Token 权限: $targetUrl',
         cause: lastError,
       );
     }

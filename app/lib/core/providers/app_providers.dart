@@ -219,6 +219,21 @@ final dlnaCastServiceProvider = Provider<DlnaCastService>((ref) {
   return DlnaCastServiceImpl();
 });
 
+/// 远程源仓库拉取与镜像容灾服务（自动读取本地配置的 GitHub 私有仓库令牌，仅直连官方 GitHub 域发送）。
+final githubRepoServiceProvider = Provider<GitHubRepoService>((ref) {
+  final service = GitHubRepoServiceImpl(
+    authTokenProvider: () =>
+        ref.read(appSettingsProvider).value?.githubToken ?? '',
+  );
+  ref.onDispose(service.dispose);
+  return service;
+});
+
+/// 已订阅的远程源仓库实时流。
+final subscribedReposProvider = StreamProvider<List<SubscribedRepo>>((ref) {
+  return ref.watch(appDatabaseProvider).watchSubscribedRepos();
+});
+
 /// 将数据库中的下载记录行安全还原为服务运行时任务模型。
 DownloadTaskRecord downloadRecordToTask(DownloadRecord row) {
   final parsedStatus = DownloadStatus.values.firstWhere(

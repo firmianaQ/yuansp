@@ -27,6 +27,7 @@ class AppSettings {
       'https://ghfast.top/',
     ],
     this.githubReleaseRepo = '',
+    this.githubToken = '',
     this.showHiddenSources = false,
     this.preferShortCoverFit = false,
   });
@@ -82,6 +83,9 @@ class AppSettings {
   /// 用于检查软件更新的 GitHub 仓库（格式：owner/repo）。
   final String githubReleaseRepo;
 
+  /// 可选 GitHub Personal Access Token（仅在直连官方 GitHub 域访问私有源仓库时附带）。
+  final String githubToken;
+
   /// 是否在界面显示已隐藏的私密源（默认每次重启不自动显示，长按触发）。
   final bool showHiddenSources;
 
@@ -106,6 +110,7 @@ class AppSettings {
     String? githubMirrorPrefix,
     List<String>? customMirrors,
     String? githubReleaseRepo,
+    String? githubToken,
     bool? showHiddenSources,
     bool? preferShortCoverFit,
   }) {
@@ -130,6 +135,7 @@ class AppSettings {
       githubMirrorPrefix: githubMirrorPrefix ?? this.githubMirrorPrefix,
       customMirrors: customMirrors ?? this.customMirrors,
       githubReleaseRepo: githubReleaseRepo ?? this.githubReleaseRepo,
+      githubToken: githubToken ?? this.githubToken,
       showHiddenSources: showHiddenSources ?? this.showHiddenSources,
       preferShortCoverFit: preferShortCoverFit ?? this.preferShortCoverFit,
     );
@@ -154,6 +160,7 @@ class AppSettings {
       'githubMirrorPrefix': githubMirrorPrefix,
       'customMirrors': customMirrors,
       'githubReleaseRepo': githubReleaseRepo,
+      'githubToken': githubToken,
       'preferShortCoverFit': preferShortCoverFit,
     };
   }
@@ -196,6 +203,7 @@ class AppSettings {
       githubMirrorPrefix: (json['githubMirrorPrefix'] as String?) ?? '',
       customMirrors: mirrors,
       githubReleaseRepo: (json['githubReleaseRepo'] as String?) ?? '',
+      githubToken: (json['githubToken'] as String?) ?? '',
       preferShortCoverFit: (json['preferShortCoverFit'] as bool?) ?? false,
     );
   }
