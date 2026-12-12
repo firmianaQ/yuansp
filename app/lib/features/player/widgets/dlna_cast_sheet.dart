@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ysp_engine/ysp_engine.dart';
@@ -39,12 +40,81 @@ class _DlnaCastSheetState extends ConsumerState<DlnaCastSheet> {
   List<DlnaDevice> _devices = const [];
   DlnaDevice? _activeDevice;
   double _seekSeconds = 0.0;
+  String? _lanStreamUrl;
+  bool _resolvingLanUrl = false;
 
   @override
   void initState() {
     super.initState();
     _seekSeconds = widget.currentPosition.inSeconds.toDouble();
     _scanDevices();
+    _prepareLanShareUrl();
+  }
+
+  Future<PlayableStream> _buildLanPlayableStream({String? peerHost}) async {
+    final proxy = ref.read(mediaProxyProvider);
+    final stream = widget.stream;
+    var url = stream.url.trim();
+    if (url.isEmpty) return stream;
+
+    final lower = url.toLowerCase();
+    final isHttp = lower.startsWith('http://') || lower.startsWith('https://');
+    final needsProxy = !isHttp ||
+        stream.headers.isNotEmpty ||
+        (stream.decrypt?.isEnabled ?? false) ||
+        url.contains('127.0.0.1') ||
+        url.contains('localhost');
+
+    if (needsProxy) {
+      if (!proxy.isRunning) {
+        await proxy.start(preferredPort: 8801, allowLan: true);
+      } else if (!proxy.lanAccessible) {
+        await proxy.setLanAccessible(true);
+      }
+      if (isHttp &&
+          (stream.headers.isNotEmpty || (stream.decrypt?.isEnabled ?? false))) {
+        url = proxy.buildReverseProxyUrl(
+          url,
+          headers: stream.headers,
+          decrypt: stream.decrypt,
+        );
+      }
+      url = await proxy.toLanUrl(url, peerHost: peerHost);
+    }
+
+    return PlayableStream(
+      url: url,
+      quality: stream.quality,
+      format: stream.format,
+    );
+  }
+
+  Future<void> _prepareLanShareUrl() async {
+    setState(() => _resolvingLanUrl = true);
+    try {
+      final lanStream = await _buildLanPlayableStream();
+      if (!mounted) return;
+      setState(() {
+        _lanStreamUrl = lanStream.url;
+        _resolvingLanUrl = false;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _resolvingLanUrl = false);
+      }
+    }
+  }
+
+  Future<void> _copyLanUrl() async {
+    final url = _lanStreamUrl ?? (await _buildLanPlayableStream()).url;
+    if (url.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: url));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('已复制局域网播放地址：$url'),
+      ),
+    );
   }
 
   Future<void> _scanDevices() async {
@@ -78,13 +148,16 @@ class _DlnaCastSheetState extends ConsumerState<DlnaCastSheet> {
     });
     try {
       final service = ref.read(dlnaCastServiceProvider);
-      await service.castMedia(device, widget.stream, title: widget.title);
+      final peerHost = Uri.tryParse(device.locationUrl)?.host;
+      final lanStream = await _buildLanPlayableStream(peerHost: peerHost);
+      await service.castMedia(device, lanStream, title: widget.title);
       if (widget.currentPosition.inSeconds > 3) {
         await service.seek(device, widget.currentPosition);
       }
       if (!mounted) return;
       setState(() {
         _activeDevice = device;
+        _lanStreamUrl = lanStream.url;
         _casting = false;
         _remotePlaying = true;
       });
@@ -168,6 +241,57 @@ class _DlnaCastSheetState extends ConsumerState<DlnaCastSheet> {
               ],
             ),
             const SizedBox(height: 12),
+            // 局域网直连播放地址卡片（可供同 Wi-Fi 下 VLC / Infuse / 电视 / 手机浏览器直接播放）
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest
+                    .withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.wifi_tethering_rounded,
+                    size: 18,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '局域网播放地址（同 Wi-Fi 可播）',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _resolvingLanUrl
+                              ? '正在生成局域网地址...'
+                              : (_lanStreamUrl ?? widget.stream.url),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.tonalIcon(
+                    onPressed: _resolvingLanUrl ? null : _copyLanUrl,
+                    icon: const Icon(Icons.copy_rounded, size: 15),
+                    label: const Text('复制'),
+                  ),
+                ],
+              ),
+            ),
             if (_error != null)
               Container(
                 margin: const EdgeInsets.only(bottom: 12),

@@ -30,6 +30,7 @@ class AppSettings {
     this.githubToken = '',
     this.showHiddenSources = false,
     this.preferShortCoverFit = false,
+    this.allowLanProxy = true,
   });
 
   /// 外观主题模式（跟随系统 / 浅色 / 深色）。
@@ -92,6 +93,9 @@ class AppSettings {
   /// 短视频播放器默认画面是否铺满裁切（false 为完整适应黑边）。
   final bool preferShortCoverFit;
 
+  /// 是否允许同局域网设备访问本地媒体代理（用于 DLNA 投屏与局域网播放器播放解密/防盗链流）。
+  final bool allowLanProxy;
+
   AppSettings copyWith({
     ThemeMode? themeMode,
     double? longPressSpeed,
@@ -113,6 +117,7 @@ class AppSettings {
     String? githubToken,
     bool? showHiddenSources,
     bool? preferShortCoverFit,
+    bool? allowLanProxy,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -138,6 +143,7 @@ class AppSettings {
       githubToken: githubToken ?? this.githubToken,
       showHiddenSources: showHiddenSources ?? this.showHiddenSources,
       preferShortCoverFit: preferShortCoverFit ?? this.preferShortCoverFit,
+      allowLanProxy: allowLanProxy ?? this.allowLanProxy,
     );
   }
 
@@ -162,6 +168,7 @@ class AppSettings {
       'githubReleaseRepo': githubReleaseRepo,
       'githubToken': githubToken,
       'preferShortCoverFit': preferShortCoverFit,
+      'allowLanProxy': allowLanProxy,
     };
   }
 
@@ -205,6 +212,7 @@ class AppSettings {
       githubReleaseRepo: (json['githubReleaseRepo'] as String?) ?? '',
       githubToken: (json['githubToken'] as String?) ?? '',
       preferShortCoverFit: (json['preferShortCoverFit'] as bool?) ?? false,
+      allowLanProxy: (json['allowLanProxy'] as bool?) ?? true,
     );
   }
 }

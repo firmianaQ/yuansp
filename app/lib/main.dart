@@ -1,15 +1,18 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ysp_engine/ysp_engine.dart';
 import 'package:ysp_proxy/ysp_proxy.dart';
 
 import 'app/app.dart';
 import 'core/database/app_database.dart';
 import 'core/providers/app_providers.dart';
+import 'core/settings/app_settings.dart';
 import 'core/window/desktop_window_service.dart';
 
 /// 猿视频应用主入口：完成媒体内核、桌面窗口、本地代理网关与持久化存储初始化。
@@ -29,13 +32,14 @@ Future<void> main() async {
   final windowService = DesktopWindowService();
   await windowService.initialize();
 
-  // 初始化应用持久目录与本地媒体代理服务（用于加密封面与自定义流媒体本地透明解密）
+  // 初始化应用持久目录与本地媒体代理服务（用于加密流透明解密、防盗链反代及局域网/DLNA 共享）
   final runtimeDirs = await _prepareRuntimeDirs();
+  final allowLanProxy = await _readInitialAllowLanProxy();
   final proxyServer = LocalMediaProxyServerImpl(
     rootDir: runtimeDirs.proxyCacheDir,
   );
   try {
-    await proxyServer.start(preferredPort: 8801);
+    await proxyServer.start(preferredPort: 8801, allowLan: allowLanProxy);
   } catch (_) {
     // 代理绑定失败时降级直连
   }
@@ -83,4 +87,17 @@ Future<AppRuntimeDirs> _prepareRuntimeDirs() async {
     proxyCacheDir: proxyDir,
     downloadDir: downloadDir,
   );
+}
+
+Future<bool> _readInitialAllowLanProxy() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('yuansp_app_settings_v2');
+    if (raw == null || raw.isEmpty) return true;
+    final decoded = jsonDecode(raw);
+    if (decoded is Map<String, dynamic>) {
+      return AppSettings.fromJson(decoded).allowLanProxy;
+    }
+  } catch (_) {}
+  return true;
 }

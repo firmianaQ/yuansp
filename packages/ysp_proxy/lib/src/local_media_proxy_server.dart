@@ -11,16 +11,38 @@ import 'package:ysp_protocol/ysp_protocol.dart';
 import 'crypto/media_decryptor.dart';
 import 'crypto/mp4_cenc_decryptor.dart';
 
-/// 本地 HTTP 媒体代理服务器抽象契约（支持静态托管、Range 206 及动态反代）。
+/// 本地 HTTP 媒体代理服务器抽象契约（支持静态托管、Range 206、动态反代与局域网共享）。
 abstract class LocalMediaProxyServer {
   /// 启动本地代理监听服务。
-  Future<void> start({int preferredPort = 0});
+  ///
+  /// [allowLan] 为 true 时绑定 `0.0.0.0` 允许同局域网设备（含 DLNA 电视、局域网播放器）访问；
+  /// 为 false 时仅绑定 `127.0.0.1` 回环地址。
+  Future<void> start({int preferredPort = 0, bool allowLan = false});
 
   /// 停止服务并释放端口与缓存。
   Future<void> stop();
 
-  /// 当前代理服务根地址（例如 http://127.0.0.1:8801）。
+  /// 当前代理服务本机回环根地址（例如 http://127.0.0.1:8801）。
   String get baseUrl;
+
+  /// 当前是否允许局域网访问（绑定 `0.0.0.0`）。
+  bool get lanAccessible;
+
+  /// 动态切换局域网共享开关（尽量保持原端口及已签发代理令牌不失效）。
+  Future<void> setLanAccessible(bool allowLan);
+
+  /// 解析当前设备可供局域网其他设备访问的代理根地址（例如 http://192.168.1.100:8801）。
+  ///
+  /// 若服务未开启局域网监听或未检测到有效局域网 IPv4 地址，返回 null。
+  /// 可传入 [peerHost]（如 DLNA 电视 IP）优先选择同一网段的本机网卡。
+  Future<String?> resolveLanBaseUrl({String? peerHost});
+
+  /// 将本机回环代理地址或本地文件路径转换为局域网可访问地址。
+  ///
+  /// - 远程普通直链原样返回；
+  /// - `http://127.0.0.1:<port>/...` 会替换为局域网 IP；
+  /// - 本地文件路径会自动挂载所属目录并返回局域网地址。
+  Future<String> toLanUrl(String url, {String? peerHost});
 
   /// 当前绑定端口。
   int get port;
@@ -132,6 +154,7 @@ class LocalMediaProxyServerImpl extends LocalMediaProxyServer {
   HttpServer? _server;
   StreamSubscription<HttpRequest>? _serverSub;
   int _port = 0;
+  bool _lanAccessible = false;
 
   final Map<String, _ProxyTokenEntry> _tokens = {};
   final Map<String, String> _signatureIndex = {};
@@ -144,31 +167,61 @@ class LocalMediaProxyServerImpl extends LocalMediaProxyServer {
   String get baseUrl => _port > 0 ? 'http://127.0.0.1:$_port' : '';
 
   @override
+  bool get lanAccessible => _server != null && _lanAccessible;
+
+  @override
   int get port => _port;
 
   @override
   bool get isRunning => _server != null;
 
   @override
-  Future<void> start({int preferredPort = 0}) async {
-    if (_server != null) return;
+  Future<void> start({int preferredPort = 0, bool allowLan = false}) async {
+    if (_server != null) {
+      if (_lanAccessible != allowLan) {
+        await setLanAccessible(allowLan);
+      }
+      return;
+    }
     if (!await _rootDir.exists()) {
       await _rootDir.create(recursive: true);
     }
 
-    if (preferredPort > 0) {
-      try {
-        _server = await HttpServer.bind(
-          InternetAddress.loopbackIPv4,
-          preferredPort,
-        );
-      } on SocketException {
-        _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    await _bindServer(preferredPort: preferredPort, allowLan: allowLan);
+  }
+
+  Future<void> _bindServer({
+    required int preferredPort,
+    required bool allowLan,
+  }) async {
+    final targetAddr =
+        allowLan ? InternetAddress.anyIPv4 : InternetAddress.loopbackIPv4;
+    var boundLan = allowLan;
+
+    Future<HttpServer> bindOn(InternetAddress addr, int port) async {
+      if (port > 0) {
+        try {
+          return await HttpServer.bind(addr, port);
+        } on SocketException {
+          return await HttpServer.bind(addr, 0);
+        }
       }
-    } else {
-      _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      return HttpServer.bind(addr, 0);
     }
 
+    try {
+      _server = await bindOn(targetAddr, preferredPort);
+    } on SocketException {
+      if (allowLan) {
+        // 受限沙箱或防火墙无法绑定 0.0.0.0 时安全降级回环地址
+        boundLan = false;
+        _server = await bindOn(InternetAddress.loopbackIPv4, preferredPort);
+      } else {
+        rethrow;
+      }
+    }
+
+    _lanAccessible = boundLan;
     _port = _server!.port;
     _serverSub = _server!.listen(
       (request) {
@@ -181,12 +234,213 @@ class LocalMediaProxyServerImpl extends LocalMediaProxyServer {
   }
 
   @override
+  Future<void> setLanAccessible(bool allowLan) async {
+    if (_server == null) {
+      await start(allowLan: allowLan);
+      return;
+    }
+    if (_lanAccessible == allowLan) return;
+    final previousPort = _port;
+    await stop();
+    await _bindServer(preferredPort: previousPort, allowLan: allowLan);
+  }
+
+  @override
   Future<void> stop() async {
     await _serverSub?.cancel();
     _serverSub = null;
     await _server?.close(force: true);
     _server = null;
     _port = 0;
+    _lanAccessible = false;
+  }
+
+  /// 从本机非回环 IPv4 网卡候选中挑选最适合同局域网设备访问的地址。
+  static String? selectBestLanIpv4(
+    List<({String interfaceName, String address})> candidates, {
+    String? peerHost,
+  }) {
+    final peerParts = _parseIpv4Octets(peerHost);
+    String? bestIp;
+    var bestScore = -100000;
+
+    for (final item in candidates) {
+      final octets = _parseIpv4Octets(item.address);
+      if (octets == null) continue;
+      final a = octets[0];
+      final b = octets[1];
+      // 跳过回环、未指定与 APIPA 链路本地地址
+      if (a == 127 || a == 0 || (a == 169 && b == 254)) continue;
+
+      var score = 0;
+      if (peerParts != null) {
+        if (octets[0] == peerParts[0] &&
+            octets[1] == peerParts[1] &&
+            octets[2] == peerParts[2]) {
+          score += 1000;
+        } else if (octets[0] == peerParts[0] && octets[1] == peerParts[1]) {
+          score += 500;
+        }
+      }
+
+      if (a == 192 && b == 168) {
+        score += 200;
+      } else if (a == 10) {
+        score += 160;
+      } else if (a == 172 && b >= 16 && b <= 31) {
+        score += 120;
+      } else if (a == 198 && (b == 18 || b == 19)) {
+        // 常见代理 TUN 虚拟网段（Clash/Mihomo/sing-box）
+        score -= 260;
+      } else if (a == 100 && b >= 64 && b <= 127) {
+        // CGNAT / Tailscale 等虚拟内网段
+        score -= 200;
+      } else {
+        score += 40;
+      }
+
+      final lowerName = item.interfaceName.toLowerCase();
+      if (_isVirtualInterfaceName(lowerName)) {
+        score -= 300;
+      } else if (_isPreferredLanInterfaceName(lowerName)) {
+        score += 50;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestIp = item.address;
+      }
+    }
+
+    return bestIp;
+  }
+
+  static List<int>? _parseIpv4Octets(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    final parts = raw.trim().split('.');
+    if (parts.length != 4) return null;
+    final out = <int>[];
+    for (final part in parts) {
+      final n = int.tryParse(part);
+      if (n == null || n < 0 || n > 255) return null;
+      out.add(n);
+    }
+    return out;
+  }
+
+  static bool _isVirtualInterfaceName(String lowerName) {
+    const virtualKeywords = [
+      'vethernet',
+      'wsl',
+      'hyper-v',
+      'vmware',
+      'virtualbox',
+      'vbox',
+      'docker',
+      'br-',
+      'veth',
+      'tailscale',
+      'zerotier',
+      'wireguard',
+      'wg',
+      'utun',
+      'tun',
+      'tap',
+      'loopback',
+      'npcap',
+      'bluetooth',
+      'clash',
+      'mihomo',
+      'sing-box',
+      'flclash',
+      'meta',
+    ];
+    for (final kw in virtualKeywords) {
+      if (lowerName.contains(kw)) return true;
+    }
+    return false;
+  }
+
+  static bool _isPreferredLanInterfaceName(String lowerName) {
+    const preferredKeywords = [
+      'wi-fi',
+      'wifi',
+      'wlan',
+      'ethernet',
+      '以太网',
+      'en0',
+      'eth',
+    ];
+    for (final kw in preferredKeywords) {
+      if (lowerName.contains(kw)) return true;
+    }
+    return false;
+  }
+
+  @override
+  Future<String?> resolveLanBaseUrl({String? peerHost}) async {
+    if (!lanAccessible || _port <= 0) return null;
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+      );
+      final candidates = <({String interfaceName, String address})>[];
+      for (final iface in interfaces) {
+        for (final addr in iface.addresses) {
+          if (addr.type == InternetAddressType.IPv4) {
+            candidates.add((interfaceName: iface.name, address: addr.address));
+          }
+        }
+      }
+      final bestIp = selectBestLanIpv4(candidates, peerHost: peerHost);
+      if (bestIp == null || bestIp.isEmpty) return null;
+      return 'http://$bestIp:$_port';
+    } on Object {
+      return null;
+    }
+  }
+
+  @override
+  Future<String> toLanUrl(String url, {String? peerHost}) async {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return trimmed;
+    final lanBase = await resolveLanBaseUrl(peerHost: peerHost);
+    if (lanBase == null || lanBase.isEmpty) return trimmed;
+
+    final lower = trimmed.toLowerCase();
+    // 本地文件（含离线缓存 MP4 / M3U8）挂载到本地代理并转为局域网地址
+    if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
+      final localFile = lower.startsWith('file://')
+          ? File.fromUri(Uri.parse(trimmed))
+          : File(trimmed);
+      if (await localFile.exists()) {
+        final mountBase = registerLocalDirectory(localFile.parent);
+        if (mountBase.isNotEmpty) {
+          final fileName = Uri.encodeComponent(p.basename(localFile.path));
+          final localUrl = '$mountBase/$fileName';
+          if (baseUrl.isNotEmpty && localUrl.startsWith(baseUrl)) {
+            return '$lanBase${localUrl.substring(baseUrl.length)}';
+          }
+          return localUrl;
+        }
+      }
+      return trimmed;
+    }
+
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null) return trimmed;
+    final host = uri.host.toLowerCase();
+    final isLoopbackProxy =
+        (host == '127.0.0.1' || host == 'localhost') &&
+        _port > 0 &&
+        uri.port == _port;
+    if (!isLoopbackProxy) return trimmed;
+
+    final lanUri = Uri.parse(lanBase);
+    return uri
+        .replace(scheme: lanUri.scheme, host: lanUri.host, port: lanUri.port)
+        .toString();
   }
 
   @override
@@ -247,7 +501,7 @@ class LocalMediaProxyServerImpl extends LocalMediaProxyServer {
     if (_server == null || _port <= 0) {
       return trimmed;
     }
-    if (baseUrl.isNotEmpty && trimmed.startsWith('$baseUrl/proxy')) {
+    if (_isOwnProxyUrl(trimmed)) {
       return trimmed;
     }
 
@@ -604,7 +858,11 @@ class LocalMediaProxyServerImpl extends LocalMediaProxyServer {
       }
 
       final playlistText = utf8.decode(playlistBytes, allowMalformed: true);
-      final rewritten = _rewriteM3u8Playlist(playlistText, entry);
+      final rewritten = _rewriteM3u8Playlist(
+        playlistText,
+        entry,
+        proxyBaseUrl: _resolveRequestBaseUrl(request),
+      );
       final outBytes = Uint8List.fromList(utf8.encode(rewritten));
 
       response.statusCode = HttpStatus.ok;
@@ -648,7 +906,46 @@ class LocalMediaProxyServerImpl extends LocalMediaProxyServer {
     await response.close();
   }
 
-  String _rewriteM3u8Playlist(String content, _ProxyTokenEntry entry) {
+  bool _isOwnProxyUrl(String url) {
+    if (_port <= 0) return false;
+    if (baseUrl.isNotEmpty && url.startsWith('$baseUrl/proxy')) {
+      return true;
+    }
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.port != _port || uri.path != '/proxy') {
+      return false;
+    }
+    final token = uri.queryParameters['token'];
+    return token != null && _tokens.containsKey(token);
+  }
+
+  String _resolveRequestBaseUrl(HttpRequest request) {
+    final hostHeader = request.headers.value(HttpHeaders.hostHeader)?.trim();
+    if (hostHeader != null && hostHeader.isNotEmpty) {
+      return 'http://$hostHeader';
+    }
+    return baseUrl;
+  }
+
+  String _replaceBaseOrigin(String url, String effectiveBase) {
+    if (effectiveBase.isEmpty ||
+        baseUrl.isEmpty ||
+        effectiveBase == baseUrl ||
+        !url.startsWith(baseUrl)) {
+      return url;
+    }
+    return '$effectiveBase${url.substring(baseUrl.length)}';
+  }
+
+  String _rewriteM3u8Playlist(
+    String content,
+    _ProxyTokenEntry entry, {
+    String? proxyBaseUrl,
+  }) {
+    final effectiveBase =
+        (proxyBaseUrl != null && proxyBaseUrl.isNotEmpty)
+            ? proxyBaseUrl
+            : baseUrl;
     final baseUri = Uri.parse(entry.targetUrl);
     final lines = const LineSplitter().convert(content);
     final buffer = StringBuffer();
@@ -669,10 +966,13 @@ class LocalMediaProxyServerImpl extends LocalMediaProxyServer {
             final rawUri = match.group(1) ?? '';
             if (rawUri.isEmpty) return match.group(0)!;
             final resolved = baseUri.resolve(rawUri).toString();
-            final proxied = buildReverseProxyUrl(
-              resolved,
-              headers: entry.headers,
-              decrypt: isKeyTag ? null : entry.decrypt,
+            final proxied = _replaceBaseOrigin(
+              buildReverseProxyUrl(
+                resolved,
+                headers: entry.headers,
+                decrypt: isKeyTag ? null : entry.decrypt,
+              ),
+              effectiveBase,
             );
             return 'URI="$proxied"';
           });
@@ -685,10 +985,13 @@ class LocalMediaProxyServerImpl extends LocalMediaProxyServer {
 
       // 普通分片或子播放列表行
       final resolved = baseUri.resolve(trimmed).toString();
-      final proxied = buildReverseProxyUrl(
-        resolved,
-        headers: entry.headers,
-        decrypt: entry.decrypt,
+      final proxied = _replaceBaseOrigin(
+        buildReverseProxyUrl(
+          resolved,
+          headers: entry.headers,
+          decrypt: entry.decrypt,
+        ),
+        effectiveBase,
       );
       buffer.writeln(proxied);
     }

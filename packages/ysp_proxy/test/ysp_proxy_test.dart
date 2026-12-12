@@ -540,5 +540,82 @@ seg0.ts
       );
       expect(missingRes.statusCode, equals(404));
     });
+
+    test('支持局域网 0.0.0.0 监听切换、最佳局域网 IP 筛选、Host 头感知 M3U8 重写与本地文件局域网映射', () async {
+      // 1. 最佳局域网 IPv4 选择：避开 Clash/WSL/Hyper-V 虚拟网卡，优先同网段与物理网卡
+      final pickedDefault = LocalMediaProxyServerImpl.selectBestLanIpv4(const [
+        (interfaceName: 'vEthernet (WSL)', address: '172.25.16.1'),
+        (interfaceName: 'Clash Meta', address: '198.18.0.1'),
+        (interfaceName: 'Tailscale', address: '100.88.1.2'),
+        (interfaceName: 'Wi-Fi', address: '192.168.31.108'),
+        (interfaceName: 'VMware Network Adapter', address: '192.168.152.1'),
+      ]);
+      expect(pickedDefault, equals('192.168.31.108'));
+
+      // 传入 DLNA 电视 IP（peerHost）时优先匹配同 /24 子网
+      final pickedPeer = LocalMediaProxyServerImpl.selectBestLanIpv4(
+        const [
+          (interfaceName: 'Wi-Fi', address: '192.168.31.108'),
+          (interfaceName: 'Ethernet', address: '10.0.2.55'),
+        ],
+        peerHost: '10.0.2.99',
+      );
+      expect(pickedPeer, equals('10.0.2.55'));
+
+      // 2. 动态切换局域网监听，保留已签发代理令牌，并按请求 Host 头重写 M3U8 切片地址
+      final upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => upstream.close(force: true));
+      upstream.listen((req) async {
+        if (req.uri.path == '/live.m3u8') {
+          req.response.headers.contentType = ContentType(
+            'application',
+            'vnd.apple.mpegurl',
+            charset: 'utf-8',
+          );
+          req.response.write(
+            '#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:4.0,\nseg0.ts\n#EXT-X-ENDLIST\n',
+          );
+        } else {
+          req.response.add([1, 2, 3, 4]);
+        }
+        await req.response.close();
+      });
+
+      final upstreamM3u8 = 'http://127.0.0.1:${upstream.port}/live.m3u8';
+      final localProxyUrl = proxy.buildReverseProxyUrl(upstreamM3u8);
+      expect(proxy.lanAccessible, isFalse);
+
+      await proxy.setLanAccessible(true);
+      expect(proxy.isRunning, isTrue);
+      expect(proxy.lanAccessible, isTrue);
+
+      // 使用自定义 Host 请求头模拟局域网其他设备请求 M3U8，验证分片自动重写为局域网 Host
+      final rawClient = HttpClient();
+      addTearDown(() => rawClient.close(force: true));
+      final fakeLanHost = '192.168.31.108:${proxy.port}';
+      final req = await rawClient.getUrl(Uri.parse(localProxyUrl));
+      req.headers.set(HttpHeaders.hostHeader, fakeLanHost);
+      final resp = await req.close();
+      final body = await utf8.decodeStream(resp);
+      expect(resp.statusCode, equals(200));
+      expect(body, contains('http://$fakeLanHost/proxy?token='));
+      expect(body, isNot(contains('127.0.0.1')));
+
+      // 普通远程地址原样返回，本地回环代理地址与本地文件可转为局域网地址（若宿主机存在非回环 IPv4）
+      const publicUrl = 'https://example.com/movie.mp4';
+      expect(await proxy.toLanUrl(publicUrl), equals(publicUrl));
+
+      final lanBase = await proxy.resolveLanBaseUrl();
+      if (lanBase != null) {
+        final lanProxyUrl = await proxy.toLanUrl(localProxyUrl);
+        expect(lanProxyUrl, startsWith('$lanBase/proxy?token='));
+
+        final localMp4 = File('${tempRoot.path}/lan_clip.mp4');
+        await localMp4.writeAsBytes([0, 1, 2, 3, 4, 5]);
+        final lanLocalUrl = await proxy.toLanUrl(localMp4.path);
+        expect(lanLocalUrl, startsWith('$lanBase/mount/'));
+        expect(lanLocalUrl, endsWith('/lan_clip.mp4'));
+      }
+    });
   });
 }

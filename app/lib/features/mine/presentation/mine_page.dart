@@ -25,11 +25,37 @@ class MinePage extends ConsumerStatefulWidget {
 class _MinePageState extends ConsumerState<MinePage> {
   String _versionLabel = 'v3.1';
   bool _backingUp = false;
+  String? _lanBaseUrl;
 
   @override
   void initState() {
     super.initState();
     _loadPackageVersion();
+    _refreshLanAddress();
+  }
+
+  Future<void> _refreshLanAddress() async {
+    try {
+      final url = await ref.read(mediaProxyProvider).resolveLanBaseUrl();
+      if (mounted) {
+        setState(() => _lanBaseUrl = url);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _toggleLanProxy(bool enabled) async {
+    await _update((s) => s.copyWith(allowLanProxy: enabled));
+    try {
+      final proxy = ref.read(mediaProxyProvider);
+      await proxy.setLanAccessible(enabled);
+      await _refreshLanAddress();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('切换局域网共享失败：$e')),
+        );
+      }
+    }
   }
 
   Future<void> _loadPackageVersion() async {
@@ -320,6 +346,26 @@ class _MinePageState extends ConsumerState<MinePage> {
                 onChanged: (v) => _update(
                   (s) => s.copyWith(autoPlayNext: v),
                 ),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              SwitchListTile.adaptive(
+                title: const Text(
+                  '局域网流媒体共享',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  settings.allowLanProxy
+                      ? (_lanBaseUrl != null
+                          ? '允许同 Wi-Fi 设备/投屏访问：$_lanBaseUrl'
+                          : '已开启，允许局域网设备与 DLNA 投屏访问')
+                      : '仅本机回环（127.0.0.1），关闭局域网访问',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: colors.subtleText, fontSize: 12.5),
+                ),
+                value: settings.allowLanProxy,
+                onChanged: _toggleLanProxy,
               ),
               const Divider(height: 1, indent: 16, endIndent: 16),
               Padding(
