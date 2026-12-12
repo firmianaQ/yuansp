@@ -1365,13 +1365,14 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
                           ),
                           child: Column(
                             children: [
-                              StreamBuilder<bool>(
-                                stream: _db.watchIsFavorite(
-                                  _sourceIdFor(item),
-                                  item.id,
-                                ),
-                                builder: (ctx, favSnap) {
-                                  final isFav = favSnap.data == true;
+                              Builder(
+                                builder: (ctx) {
+                                  final favs =
+                                      ref.watch(favoritesProvider).value ??
+                                      const <Favorite>[];
+                                  final favKey =
+                                      '${_sourceIdFor(item)}::${item.id}';
+                                  final isFav = favs.any((f) => f.id == favKey);
                                   return ListTile(
                                     leading: Icon(
                                       isFav
@@ -1974,11 +1975,14 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
 
                 const SizedBox(width: 14),
 
-                // 收藏剧集快捷按钮
-                StreamBuilder<bool>(
-                  stream: _db.watchIsFavorite(_sourceIdFor(item), item.id),
-                  builder: (ctx, favSnap) {
-                    final isFav = favSnap.data == true;
+                // 收藏剧集快捷按钮（复用全局 favoritesProvider，避免逐帧重建数据库流）
+                Builder(
+                  builder: (ctx) {
+                    final favs =
+                        ref.watch(favoritesProvider).value ??
+                        const <Favorite>[];
+                    final favKey = '${_sourceIdFor(item)}::${item.id}';
+                    final isFav = favs.any((f) => f.id == favKey);
                     return Tooltip(
                       message: isFav ? '取消收藏' : '收藏剧集',
                       child: GestureDetector(

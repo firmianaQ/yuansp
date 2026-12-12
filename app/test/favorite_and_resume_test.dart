@@ -49,7 +49,7 @@ class _FakeSeriesExecutionService extends StubSourceExecutionService {
   }) async {
     resolvedEpisodeIds.add(episodeId);
     return PlayableStream(
-      url: 'https://example.com/$episodeId.mp4',
+      url: '/tmp/$episodeId.mp4',
       format: StreamFormat.mp4,
     );
   }
@@ -76,28 +76,35 @@ void main() {
     isShortVideo: true,
   );
 
+  Future<void> cleanupTreeAndDb(WidgetTester tester, AppDatabase db) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.runAsync(db.close);
+  }
+
   group('Issue #2 收藏剧集与剧集进度断点续播测试', () {
     testWidgets('再次点击多集短剧时自动从数据库恢复上次观看集数与进度，不重置回第1集', (
       tester,
     ) async {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
-      addTearDown(db.close);
       final fakeExec = _FakeSeriesExecutionService();
 
       // 预先写入观看记录：上次看到第03集 45 秒处
-      await db.upsertWatchHistory(
-        WatchHistoriesCompanion(
-          id: const drift.Value('test.drama::drama_1'),
-          sourceId: const drift.Value('test.drama'),
-          videoId: const drift.Value('drama_1'),
-          title: const drift.Value('贴地武夫'),
-          episodeId: const drift.Value('ep_3'),
-          episodeTitle: const drift.Value('第03集'),
-          routeIndex: const drift.Value(0),
-          positionMs: const drift.Value(45000),
-          durationMs: const drift.Value(120000),
-          isShortVideo: const drift.Value(true),
-          updatedAt: drift.Value(DateTime.now()),
+      await tester.runAsync(
+        () => db.upsertWatchHistory(
+          WatchHistoriesCompanion(
+            id: const drift.Value('test.drama::drama_1'),
+            sourceId: const drift.Value('test.drama'),
+            videoId: const drift.Value('drama_1'),
+            title: const drift.Value('贴地武夫'),
+            episodeId: const drift.Value('ep_3'),
+            episodeTitle: const drift.Value('第03集'),
+            routeIndex: const drift.Value(0),
+            positionMs: const drift.Value(45000),
+            durationMs: const drift.Value(120000),
+            isShortVideo: const drift.Value(true),
+            updatedAt: drift.Value(DateTime.now()),
+          ),
         ),
       );
 
@@ -129,33 +136,38 @@ void main() {
       expect(find.textContaining('第03集 · 共 5 集'), findsOneWidget);
 
       // 数据库里的观看记录必须保持第 3 集与原进度，不得被第 1 集覆盖
-      final saved = await db.getWatchHistory('test.drama', 'drama_1');
+      final saved = await tester.runAsync(
+        () => db.getWatchHistory('test.drama', 'drama_1'),
+      );
       expect(saved, isNotNull);
       expect(saved!.episodeId, equals('ep_3'));
       expect(saved.episodeTitle, equals('第03集'));
       expect(saved.positionMs, equals(45000));
+
+      await cleanupTreeAndDb(tester, db);
     });
 
     testWidgets('短剧播放页支持一键收藏，且历史与收藏页展示已收藏剧集与上次观看集数', (
       tester,
     ) async {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
-      addTearDown(db.close);
       final fakeExec = _FakeSeriesExecutionService();
 
-      await db.upsertWatchHistory(
-        WatchHistoriesCompanion(
-          id: const drift.Value('test.drama::drama_1'),
-          sourceId: const drift.Value('test.drama'),
-          videoId: const drift.Value('drama_1'),
-          title: const drift.Value('贴地武夫'),
-          episodeId: const drift.Value('ep_4'),
-          episodeTitle: const drift.Value('第04集'),
-          routeIndex: const drift.Value(0),
-          positionMs: const drift.Value(12000),
-          durationMs: const drift.Value(90000),
-          isShortVideo: const drift.Value(true),
-          updatedAt: drift.Value(DateTime.now()),
+      await tester.runAsync(
+        () => db.upsertWatchHistory(
+          WatchHistoriesCompanion(
+            id: const drift.Value('test.drama::drama_1'),
+            sourceId: const drift.Value('test.drama'),
+            videoId: const drift.Value('drama_1'),
+            title: const drift.Value('贴地武夫'),
+            episodeId: const drift.Value('ep_4'),
+            episodeTitle: const drift.Value('第04集'),
+            routeIndex: const drift.Value(0),
+            positionMs: const drift.Value(12000),
+            durationMs: const drift.Value(90000),
+            isShortVideo: const drift.Value(true),
+            updatedAt: drift.Value(DateTime.now()),
+          ),
         ),
       );
 
@@ -188,8 +200,11 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 150));
 
-      final isFav = await db.watchIsFavorite('test.drama', 'drama_1').first;
-      expect(isFav, isTrue);
+      final favRows = await tester.runAsync(
+        () => db.select(db.favorites).get(),
+      );
+      expect(favRows, hasLength(1));
+      expect(favRows!.first.id, equals('test.drama::drama_1'));
 
       // 打开「历史与收藏」页面的「我的收藏」标签
       await tester.pumpWidget(
@@ -208,6 +223,8 @@ void main() {
       expect(find.text('我的收藏'), findsOneWidget);
       expect(find.text('贴地武夫'), findsOneWidget);
       expect(find.text('上次看到：第04集'), findsOneWidget);
+
+      await cleanupTreeAndDb(tester, db);
     });
   });
 }

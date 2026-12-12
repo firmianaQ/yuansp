@@ -375,7 +375,6 @@ void main() {
 
       drift.driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
       final db = AppDatabase.forTesting(NativeDatabase.memory());
-      addTearDown(db.close);
 
       const items = [
         MediaItem(
@@ -449,6 +448,11 @@ void main() {
         '本地视频三',
       );
       expect(find.byType(PlayerCoverImage), findsNothing);
+
+      // 显式卸载组件树并冲刷 Drift StreamQueryStore 清理定时器后再关闭数据库
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.runAsync(db.close);
     });
   });
 
