@@ -209,8 +209,10 @@ void main() {
       // 打开「历史与收藏」页面的「我的收藏」标签
       await tester.pumpWidget(
         ProviderScope(
+          key: const ValueKey('library_scope'),
           overrides: [
             appDatabaseProvider.overrideWithValue(db),
+            sourceExecutionServiceProvider.overrideWithValue(fakeExec),
           ],
           child: const MaterialApp(
             home: LibraryPage(initialTabIndex: 1),
