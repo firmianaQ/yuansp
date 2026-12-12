@@ -152,6 +152,7 @@ class _DirectPlayPageState extends ConsumerState<DirectPlayPage> {
             _windowService.isSupported ? _toggleDesktopFullscreen : null,
         onExitFullscreen:
             _windowService.isSupported ? _exitDesktopFullscreen : null,
+        isTheaterMode: _isTheaterMode,
         onToggleTheaterMode: _toggleTheaterMode,
         onRequestRetry: _openCurrentStream,
       ),
@@ -196,6 +197,7 @@ class _DirectPlayPageState extends ConsumerState<DirectPlayPage> {
                               showModalBottomSheet<void>(
                                 context: context,
                                 isScrollControlled: true,
+                                constraints: const BoxConstraints(maxWidth: 560),
                                 builder: (_) => DlnaCastSheet(
                                   stream: _currentStream,
                                   title: _currentTitle,

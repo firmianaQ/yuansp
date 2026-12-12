@@ -512,6 +512,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 600),
       builder: (ctx) => Consumer(
         builder: (ctx, sheetRef, _) {
           final tasks = sheetRef.watch(downloadTasksStreamProvider).value ??
@@ -633,6 +634,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (ctx) => DlnaCastSheet(
         stream: stream,
         title: '$_videoTitle ${_currentEpisode?.title ?? ''}'.trim(),
@@ -682,6 +684,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
           onPreviousEpisode: _hasPreviousEpisode ? _playPreviousEpisode : null,
           hasNextEpisode: _hasNextEpisode,
           onNextEpisode: _playNextEpisode,
+          isTheaterMode: _isTheaterMode,
           onToggleTheaterMode: _toggleTheaterMode,
           onOpenEpisodeDrawer: _openAllEpisodesModal,
           onRequestRetry: () => _playEpisode(

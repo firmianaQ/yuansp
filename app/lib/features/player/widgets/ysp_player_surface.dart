@@ -1053,6 +1053,7 @@ class YspPlayerSurface extends ConsumerStatefulWidget {
     this.hasNextEpisode = false,
     this.onPreviousFeedItem,
     this.onNextFeedItem,
+    this.isTheaterMode = false,
     this.onToggleTheaterMode,
     this.onToggleAlwaysOnTop,
     this.wheelControlsFeed = false,
@@ -1108,7 +1109,10 @@ class YspPlayerSurface extends ConsumerStatefulWidget {
   /// 短视频流切换下一条回调（供桌面端 `↓` / `PageDown` / 滚轮下滚使用）。
   final VoidCallback? onNextFeedItem;
 
-  /// 剧场模式 / 迷你列表分栏切换回调（供桌面端 `W` 键使用）。
+  /// 当前是否处于剧场模式（桌面端折叠右侧栏状态，用于高亮顶栏剧场按钮）。
+  final bool isTheaterMode;
+
+  /// 剧场模式 / 迷你列表分栏切换回调（供桌面端 `W` 键与顶栏按钮使用）。
   final VoidCallback? onToggleTheaterMode;
 
   /// 窗口置顶自定义回调（默认直接调用 desktopWindowServiceProvider）。
@@ -1810,17 +1814,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
     }
 
     if (key == LogicalKeyboardKey.keyT && !isShift) {
-      if (widget.onToggleAlwaysOnTop != null) {
-        widget.onToggleAlwaysOnTop!();
-        return true;
-      }
-      final win = ref.read(desktopWindowServiceProvider);
-      if (win.isSupported) {
-        win.toggleAlwaysOnTop();
-        _showToast(win.isAlwaysOnTop.value ? '窗口已置顶' : '已取消窗口置顶');
-        return true;
-      }
-      return false;
+      return _triggerToggleAlwaysOnTop();
     }
 
     if (key == LogicalKeyboardKey.keyW && !isShift) {
@@ -1950,6 +1944,216 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
     }
   }
 
+  bool _triggerToggleAlwaysOnTop() {
+    if (widget.onToggleAlwaysOnTop != null) {
+      widget.onToggleAlwaysOnTop!();
+      return true;
+    }
+    final win = ref.read(desktopWindowServiceProvider);
+    if (win.isSupported) {
+      win.toggleAlwaysOnTop();
+      _showToast(win.isAlwaysOnTop.value ? '窗口已置顶' : '已取消窗口置顶');
+      return true;
+    }
+    return false;
+  }
+
+  void _handleBackAction() {
+    if (widget.isFullscreen) {
+      _exitFullscreen();
+    } else if (widget.onBack != null) {
+      widget.onBack!();
+    } else {
+      Navigator.of(context).maybePop();
+    }
+  }
+
+  Future<void> _showDesktopContextMenu(Offset globalPosition) async {
+    _focusNode.requestFocus();
+    _hideTimer?.cancel();
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (overlay == null) return;
+
+    final ctrl = widget.controller;
+    final win = ref.read(desktopWindowServiceProvider);
+    final isPinned = win.isAlwaysOnTop.value;
+    final canPin = widget.onToggleAlwaysOnTop != null || win.isSupported;
+    final canFullscreen =
+        widget.showFullscreenButton || widget.onToggleFullscreen != null;
+    final hasStreamUrl = ctrl.activeStream?.url.trim().isNotEmpty == true;
+
+    final selected = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 1, 1),
+        Offset.zero & overlay.size,
+      ),
+      items: [
+        PopupMenuItem<String>(
+          value: 'play_pause',
+          child: Row(
+            children: [
+              Icon(
+                ctrl.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                size: 18,
+              ),
+              const SizedBox(width: 10),
+              Text(ctrl.playing ? '暂停 (Space)' : '播放 (Space)'),
+            ],
+          ),
+        ),
+        PopupMenuItem<String>(
+          value: 'mute',
+          child: Row(
+            children: [
+              Icon(
+                ctrl.muted || ctrl.playerVolume <= 0
+                    ? Icons.volume_up_rounded
+                    : Icons.volume_off_rounded,
+                size: 18,
+              ),
+              const SizedBox(width: 10),
+              Text(ctrl.muted || ctrl.playerVolume <= 0 ? '取消静音 (M)' : '静音 (M)'),
+            ],
+          ),
+        ),
+        if (canFullscreen)
+          PopupMenuItem<String>(
+            value: 'fullscreen',
+            child: Row(
+              children: [
+                Icon(
+                  widget.isFullscreen
+                      ? Icons.fullscreen_exit_rounded
+                      : Icons.fullscreen_rounded,
+                  size: 18,
+                ),
+                const SizedBox(width: 10),
+                Text(widget.isFullscreen ? '退出全屏 (F)' : '全屏播放 (F)'),
+              ],
+            ),
+          ),
+        if (widget.onToggleTheaterMode != null && !widget.isFullscreen)
+          PopupMenuItem<String>(
+            value: 'theater',
+            child: Row(
+              children: [
+                Icon(
+                  widget.isTheaterMode
+                      ? Icons.view_sidebar_outlined
+                      : Icons.crop_landscape_rounded,
+                  size: 18,
+                ),
+                const SizedBox(width: 10),
+                Text(widget.isTheaterMode ? '退出剧场模式 (W)' : '剧场模式 (W)'),
+              ],
+            ),
+          ),
+        if (canPin)
+          PopupMenuItem<String>(
+            value: 'pin',
+            child: Row(
+              children: [
+                Icon(
+                  isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                  size: 18,
+                ),
+                const SizedBox(width: 10),
+                Text(isPinned ? '取消窗口置顶 (T)' : '窗口置顶 (T)'),
+              ],
+            ),
+          ),
+        const PopupMenuDivider(),
+        PopupMenuItem<String>(
+          value: 'danmaku',
+          child: Row(
+            children: [
+              Icon(
+                ctrl.danmakuEnabled
+                    ? Icons.subtitles_off_outlined
+                    : Icons.subtitles_rounded,
+                size: 18,
+              ),
+              const SizedBox(width: 10),
+              Text(ctrl.danmakuEnabled ? '关闭弹幕 (D)' : '开启弹幕 (D)'),
+            ],
+          ),
+        ),
+        if (hasStreamUrl) ...[
+          const PopupMenuItem<String>(
+            value: 'cast',
+            child: Row(
+              children: [
+                Icon(Icons.cast_rounded, size: 18),
+                SizedBox(width: 10),
+                Text('DLNA 投屏 / 局域网地址'),
+              ],
+            ),
+          ),
+          const PopupMenuItem<String>(
+            value: 'copy_url',
+            child: Row(
+              children: [
+                Icon(Icons.copy_rounded, size: 18),
+                SizedBox(width: 10),
+                Text('复制播放地址'),
+              ],
+            ),
+          ),
+        ],
+        const PopupMenuItem<String>(
+          value: 'settings',
+          child: Row(
+            children: [
+              Icon(Icons.tune_rounded, size: 18),
+              SizedBox(width: 10),
+              Text('播放设置'),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    if (!mounted) return;
+    switch (selected) {
+      case 'play_pause':
+        _togglePlayPause();
+        break;
+      case 'mute':
+        await _toggleMuteWithFeedback();
+        break;
+      case 'fullscreen':
+        _toggleFullscreen();
+        break;
+      case 'theater':
+        widget.onToggleTheaterMode?.call();
+        break;
+      case 'pin':
+        _triggerToggleAlwaysOnTop();
+        break;
+      case 'danmaku':
+        final next = !ctrl.danmakuEnabled;
+        ctrl.updateDanmakuConfig(enabled: next);
+        _showToast(next ? '已开启弹幕' : '已关闭弹幕');
+        break;
+      case 'cast':
+        _openCastSheet();
+        break;
+      case 'copy_url':
+        final url = ctrl.activeStream?.url.trim() ?? '';
+        if (url.isNotEmpty) {
+          await Clipboard.setData(ClipboardData(text: url));
+          _showToast('已复制当前视频地址');
+        }
+        break;
+      case 'settings':
+        _openSettingsSheet();
+        break;
+    }
+    _restartHideTimer();
+  }
+
   void _openSettingsSheet() {
     _restartHideTimer();
     final ctrl = widget.controller;
@@ -1959,6 +2163,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (ctx) => PlayerSettingsSheet(
         initial: PlayerSettingsData(
           playbackSpeed: ctrl.rate,
@@ -2015,6 +2220,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (ctx) => DlnaCastSheet(
         stream: stream,
         title: widget.subtitle != null && widget.subtitle!.isNotEmpty
@@ -2062,10 +2268,14 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
             onPointerDown: (event) {
               _lastPointerKind = event.kind;
               _focusNode.requestFocus();
-              if (event.kind == PointerDeviceKind.mouse &&
-                  event.buttons == kMiddleMouseButton &&
-                  !_locked) {
-                _toggleMuteWithFeedback();
+              if (event.kind == PointerDeviceKind.mouse) {
+                if ((event.buttons & kBackMouseButton) != 0) {
+                  _handleBackAction();
+                  return;
+                }
+                if (event.buttons == kMiddleMouseButton && !_locked) {
+                  _toggleMuteWithFeedback();
+                }
               }
             },
             onPointerHover: (event) {
@@ -2146,6 +2356,9 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                 onLongPressStart: _onLongPressStart,
                 onLongPressEnd: (_) => _onLongPressEnd(),
                 onLongPressCancel: _onLongPressEnd,
+                onSecondaryTapUp: _isDesktop && !_locked
+                    ? (d) => _showDesktopContextMenu(d.globalPosition)
+                    : null,
                 onVerticalDragStart: widget.immersiveOnly
                     ? null
                     : (d) => _onVerticalDragStart(d, boxW),
@@ -2291,7 +2504,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
 
                     // 10. 标准控制层
                     if (!widget.immersiveOnly && _controlsVisible)
-                      _buildControlsOverlay(ctrl),
+                      _buildControlsOverlay(ctrl, boxW),
                   ],
                 ),
               ),
@@ -2551,7 +2764,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
     );
   }
 
-  Widget _buildControlsOverlay(YspPlayerController ctrl) {
+  Widget _buildControlsOverlay(YspPlayerController ctrl, double boxW) {
     if (_locked) {
       return Stack(
         children: [
@@ -2677,6 +2890,46 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                         : Icons.subtitles_off_outlined,
                   ),
                 ),
+                if (_isDesktop &&
+                    widget.onToggleTheaterMode != null &&
+                    !widget.isFullscreen)
+                  IconButton(
+                    key: const Key('desktop_theater_button'),
+                    tooltip: widget.isTheaterMode ? '退出剧场模式 (W)' : '剧场模式 (W)',
+                    color: widget.isTheaterMode
+                        ? Colors.lightBlueAccent
+                        : Colors.white,
+                    onPressed: () {
+                      widget.onToggleTheaterMode!();
+                      _restartHideTimer();
+                    },
+                    icon: Icon(
+                      widget.isTheaterMode
+                          ? Icons.view_sidebar_outlined
+                          : Icons.crop_landscape_rounded,
+                    ),
+                  ),
+                if (_isDesktop &&
+                    (widget.onToggleAlwaysOnTop != null ||
+                        ref.read(desktopWindowServiceProvider).isSupported))
+                  ValueListenableBuilder<bool>(
+                    valueListenable:
+                        ref.watch(desktopWindowServiceProvider).isAlwaysOnTop,
+                    builder: (context, isPinned, _) => IconButton(
+                      key: const Key('desktop_pin_button'),
+                      tooltip: isPinned ? '取消窗口置顶 (T)' : '窗口置顶 (T)',
+                      color: isPinned ? Colors.amberAccent : Colors.white,
+                      onPressed: () {
+                        _triggerToggleAlwaysOnTop();
+                        _restartHideTimer();
+                      },
+                      icon: Icon(
+                        isPinned
+                            ? Icons.push_pin_rounded
+                            : Icons.push_pin_outlined,
+                      ),
+                    ),
+                  ),
                 IconButton(
                   tooltip: 'DLNA 投屏',
                   color: Colors.white,
@@ -2694,11 +2947,11 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
             ),
           ),
 
-          // 中间区域（全屏提供快捷锁屏按钮）
+          // 中间区域（仅非桌面端全屏提供触摸锁屏按钮）
           Expanded(
             child: Stack(
               children: [
-                if (widget.isFullscreen)
+                if (widget.isFullscreen && !_isDesktop)
                   Positioned(
                     left: 12,
                     top: 0,
@@ -2818,6 +3071,55 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                         fontSize: 12,
                       ),
                     ),
+                    if (_isDesktop && boxW >= 380) ...[
+                      const SizedBox(width: 4),
+                      IconButton(
+                        key: const Key('desktop_mute_button'),
+                        tooltip: ctrl.muted || ctrl.playerVolume <= 0
+                            ? '取消静音 (M)'
+                            : '静音 (M)',
+                        color: Colors.white,
+                        onPressed: _toggleMuteWithFeedback,
+                        icon: Icon(
+                          ctrl.muted || ctrl.playerVolume <= 0
+                              ? Icons.volume_off_rounded
+                              : (ctrl.playerVolume < 50
+                                    ? Icons.volume_down_rounded
+                                    : Icons.volume_up_rounded),
+                          size: 20,
+                        ),
+                      ),
+                      if (boxW >= 520)
+                        SizedBox(
+                          width: 84,
+                          child: SliderTheme(
+                            data: SliderTheme.of(context).copyWith(
+                              trackHeight: 2.5,
+                              thumbShape: const RoundSliderThumbShape(
+                                enabledThumbRadius: 5,
+                              ),
+                              overlayShape: const RoundSliderOverlayShape(
+                                overlayRadius: 11,
+                              ),
+                              activeTrackColor: Colors.white,
+                              inactiveTrackColor: Colors.white30,
+                              thumbColor: Colors.white,
+                            ),
+                            child: Slider(
+                              key: const Key('desktop_volume_slider'),
+                              value: ctrl.muted
+                                  ? 0.0
+                                  : ctrl.playerVolume.clamp(0.0, 100.0),
+                              min: 0.0,
+                              max: 100.0,
+                              onChanged: (v) {
+                                ctrl.setVolume(v);
+                                _restartHideTimer();
+                              },
+                            ),
+                          ),
+                        ),
+                    ],
                     const Spacer(),
                     TextButton(
                       style: TextButton.styleFrom(

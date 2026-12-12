@@ -757,6 +757,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (ctx) => Consumer(
         builder: (ctx, sheetRef, _) {
           final activeIdx = _activeEpIdxFor(item, eps);
@@ -980,6 +981,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
           final isCoverMode =
@@ -1354,6 +1356,9 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
                                   showModalBottomSheet<void>(
                                     context: context,
                                     isScrollControlled: true,
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 560,
+                                    ),
                                     builder: (_) => DlnaCastSheet(
                                       stream: st,
                                       title: item.title,

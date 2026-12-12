@@ -106,6 +106,7 @@ Future<void> showPlayerSettingsSheet(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
+    constraints: const BoxConstraints(maxWidth: 560),
     builder: (_) => PlayerSettingsSheet(
       initial: initial,
       onSpeedChanged: onSpeedChanged,

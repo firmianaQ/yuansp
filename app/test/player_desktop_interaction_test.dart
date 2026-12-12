@@ -13,6 +13,7 @@ import 'package:yuansp_app/core/providers/app_providers.dart';
 import 'package:yuansp_app/core/settings/app_settings.dart';
 import 'package:yuansp_app/features/player/presentation/short_feed_player_page.dart';
 import 'package:yuansp_app/features/player/widgets/player_cover_image.dart';
+import 'package:yuansp_app/features/player/widgets/player_settings_sheet.dart';
 import 'package:yuansp_app/features/player/widgets/ysp_player_surface.dart';
 
 void main() {
@@ -448,6 +449,174 @@ void main() {
         '本地视频三',
       );
       expect(find.byType(PlayerCoverImage), findsNothing);
+    });
+  });
+
+  group('YspPlayerSurface Phase 3 桌面播放条、右键菜单、后退侧键与宽屏弹窗测试', () {
+    testWidgets('桌面端底栏静音/音量滑块、顶栏置顶/剧场按钮正常响应，且全屏隐藏触摸锁屏按钮', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final controller = createSeededController();
+      addTearDown(controller.dispose);
+      await controller.setVolume(80);
+
+      var pinCalls = 0;
+      var theaterCalls = 0;
+      var isFullscreen = false;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: StatefulBuilder(
+              builder: (context, setState) => Scaffold(
+                body: YspPlayerSurface(
+                  controller: controller,
+                  title: 'Phase 3 控件测试',
+                  isFullscreen: isFullscreen,
+                  onToggleAlwaysOnTop: () => pinCalls++,
+                  onToggleTheaterMode: () => theaterCalls++,
+                  onToggleFullscreen: () =>
+                      setState(() => isFullscreen = !isFullscreen),
+                  onExitFullscreen: () => setState(() => isFullscreen = false),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // 底栏静音按钮与音量滑块可见并可交互
+      expect(find.byKey(const Key('desktop_mute_button')), findsOneWidget);
+      expect(find.byKey(const Key('desktop_volume_slider')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('desktop_mute_button')));
+      await tester.pump();
+      expect(controller.muted, isTrue);
+
+      await tester.tap(find.byKey(const Key('desktop_mute_button')));
+      await tester.pump();
+      expect(controller.muted, isFalse);
+
+      // 拖动底栏音量滑块改变 playerVolume
+      final sliderFinder = find.byKey(const Key('desktop_volume_slider'));
+      final sliderRect = tester.getRect(sliderFinder);
+      await tester.tapAt(Offset(sliderRect.left + sliderRect.width * 0.25, sliderRect.center.dy));
+      await tester.pump();
+      expect(controller.playerVolume, lessThan(60));
+
+      // 顶栏置顶与剧场按钮正常触发
+      expect(find.byKey(const Key('desktop_pin_button')), findsOneWidget);
+      expect(find.byKey(const Key('desktop_theater_button')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('desktop_pin_button')));
+      await tester.tap(find.byKey(const Key('desktop_theater_button')));
+      await tester.pump();
+      expect(pinCalls, 1);
+      expect(theaterCalls, 1);
+
+      // 切到全屏态：隐藏触摸锁屏按钮与剧场模式按钮
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.pump();
+      expect(find.byIcon(Icons.lock_outline_rounded), findsNothing);
+      expect(find.byKey(const Key('desktop_theater_button')), findsNothing);
+    });
+
+    testWidgets('支持画布右键上下文菜单、鼠标后退侧键，以及宽屏下播放设置底部弹窗最大宽度收敛', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final controller = createSeededController();
+      addTearDown(controller.dispose);
+
+      var backCalls = 0;
+      var exitFsCalls = 0;
+      var pinCalls = 0;
+      var theaterCalls = 0;
+      var isFullscreen = true;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: StatefulBuilder(
+              builder: (context, setState) => Scaffold(
+                body: YspPlayerSurface(
+                  controller: controller,
+                  title: '右键与侧键测试',
+                  isFullscreen: isFullscreen,
+                  onBack: () => backCalls++,
+                  onExitFullscreen: () {
+                    exitFsCalls++;
+                    setState(() => isFullscreen = false);
+                  },
+                  onToggleAlwaysOnTop: () => pinCalls++,
+                  onToggleTheaterMode: () => theaterCalls++,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final surfaceCenter = tester.getCenter(find.byType(YspPlayerSurface));
+      final mouse = TestPointer(10, PointerDeviceKind.mouse);
+      tester.binding.handlePointerEvent(
+        mouse.addPointer(location: surfaceCenter),
+      );
+      await tester.pump();
+
+      // 1. 全屏态按鼠标后退侧键 -> 先退出全屏，不直接离开页面
+      tester.binding.handlePointerEvent(
+        mouse.down(surfaceCenter, buttons: kBackMouseButton),
+      );
+      tester.binding.handlePointerEvent(mouse.up());
+      await tester.pump();
+      expect(exitFsCalls, 1);
+      expect(backCalls, 0);
+
+      // 2. 非全屏态再按鼠标后退侧键 -> 触发返回回调
+      tester.binding.handlePointerEvent(
+        mouse.down(surfaceCenter, buttons: kBackMouseButton),
+      );
+      tester.binding.handlePointerEvent(mouse.up());
+      await tester.pump();
+      expect(backCalls, 1);
+
+      // 3. 右键点击画布弹出桌面上下文菜单，并点击「静音 (M)」生效
+      tester.binding.handlePointerEvent(
+        mouse.down(surfaceCenter, buttons: kSecondaryMouseButton),
+      );
+      tester.binding.handlePointerEvent(mouse.up());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(find.text('静音 (M)'), findsOneWidget);
+      expect(find.text('剧场模式 (W)'), findsOneWidget);
+      expect(find.text('窗口置顶 (T)'), findsOneWidget);
+
+      await tester.tap(find.text('静音 (M)'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(controller.muted, isTrue);
+
+      // 4. 在 1280px 宽屏下打开播放设置底部弹窗，宽度收敛在 560px 以内
+      await tester.tap(find.byIcon(Icons.more_vert_rounded));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(PlayerSettingsSheet), findsOneWidget);
+      final sheetSize = tester.getSize(find.byType(PlayerSettingsSheet));
+      expect(sheetSize.width, lessThanOrEqualTo(560.0));
     });
   });
 }
