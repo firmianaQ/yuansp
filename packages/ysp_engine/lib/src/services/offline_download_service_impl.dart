@@ -863,8 +863,13 @@ class OfflineDownloadServiceImpl implements OfflineDownloadService {
       throw const _TaskCancelledException();
     }
 
-    // 若流配置了额外解密且非大文件跳过，按需执行字节解密
-    if (stream.decrypt != null && stream.decrypt!.isEnabled) {
+    // 若流配置了额外解密且尚未由本地反代网关解密，按需执行字节解密
+    final alreadyDecryptedByProxy =
+        stream.url.startsWith('http://127.0.0.1:') &&
+        stream.url.contains('/proxy?token=');
+    if (!alreadyDecryptedByProxy &&
+        stream.decrypt != null &&
+        stream.decrypt!.isEnabled) {
       final encryptedBytes = await partFile.readAsBytes();
       final decrypted = MediaDecryptor.decryptBytes(
         encryptedBytes,

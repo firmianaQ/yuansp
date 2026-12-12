@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:ysp_protocol/ysp_protocol.dart';
 
 import 'crypto/media_decryptor.dart';
+import 'crypto/mp4_cenc_decryptor.dart';
 
 /// 本地 HTTP 媒体代理服务器抽象契约（支持静态托管、Range 206 及动态反代）。
 abstract class LocalMediaProxyServer {
@@ -69,6 +70,26 @@ class _ProxyTokenEntry {
   final DateTime createdAt;
 }
 
+/// 单个 MP4 CENC 反代令牌的会话缓存（缓存已修补 `moov`、样本解密计划与首段明文前缀）。
+class _Mp4CencStreamSession {
+  _Mp4CencStreamSession({
+    required this.totalLength,
+    required this.contentType,
+    required this.plan,
+    required this.cachedHeadBytes,
+  });
+
+  final int totalLength;
+  final String contentType;
+  final Mp4CencPlan plan;
+  final Uint8List cachedHeadBytes;
+}
+
+class _UpstreamStatusException implements Exception {
+  const _UpstreamStatusException(this.statusCode);
+  final int statusCode;
+}
+
 /// 本地 HTTP 媒体代理服务器生产实现。
 class LocalMediaProxyServerImpl extends LocalMediaProxyServer {
   LocalMediaProxyServerImpl({
@@ -93,8 +114,14 @@ class LocalMediaProxyServerImpl extends LocalMediaProxyServer {
 
   static final Random _random = Random.secure();
   static final RegExp _rangePattern = RegExp(r'^bytes=(\d*)-(\d*)$');
+  static final RegExp _contentRangePattern = RegExp(
+    r'^bytes\s+(\d+)-(\d+)/(\d+|\*)$',
+    caseSensitive: false,
+  );
   static final RegExp _uriAttrPattern = RegExp(r'URI="([^"]+)"');
   static const int _maxTokenCount = 4096;
+  static const int _maxCencSessionCount = 32;
+  static const int _cencProbeChunkSize = 512 * 1024;
 
   final Directory _rootDir;
   final Dio _dio;
@@ -108,6 +135,8 @@ class LocalMediaProxyServerImpl extends LocalMediaProxyServer {
 
   final Map<String, _ProxyTokenEntry> _tokens = {};
   final Map<String, String> _signatureIndex = {};
+  final Map<String, _Mp4CencStreamSession> _cencSessions = {};
+  final Map<String, Future<_Mp4CencStreamSession>> _cencInitInflight = {};
   final Map<String, Directory> _mountedDirs = {};
   final Map<String, String> _mountedDirIndex = {};
 
@@ -218,6 +247,9 @@ class LocalMediaProxyServerImpl extends LocalMediaProxyServer {
     if (_server == null || _port <= 0) {
       return trimmed;
     }
+    if (baseUrl.isNotEmpty && trimmed.startsWith('$baseUrl/proxy')) {
+      return trimmed;
+    }
 
     _purgeExpiredTokens();
 
@@ -233,6 +265,7 @@ class LocalMediaProxyServerImpl extends LocalMediaProxyServer {
       final removed = _tokens.remove(oldestKey);
       if (removed != null) {
         _signatureIndex.remove(removed.signature);
+        _cencSessions.remove(oldestKey);
       }
     }
 
@@ -288,6 +321,8 @@ class LocalMediaProxyServerImpl extends LocalMediaProxyServer {
     await stop();
     _tokens.clear();
     _signatureIndex.clear();
+    _cencSessions.clear();
+    _cencInitInflight.clear();
     _mountedDirs.clear();
     _mountedDirIndex.clear();
     if (_ownsDio) {
@@ -494,6 +529,11 @@ class LocalMediaProxyServerImpl extends LocalMediaProxyServer {
     if (token.isEmpty || entry == null) {
       response.statusCode = HttpStatus.notFound;
       await response.close();
+      return;
+    }
+
+    if (entry.decrypt?.algorithm == MediaDecryptAlgorithm.mp4Cenc) {
+      await _serveMp4CencProxy(request, entry);
       return;
     }
 
@@ -834,8 +874,371 @@ class LocalMediaProxyServerImpl extends LocalMediaProxyServer {
       final removed = _tokens.remove(key);
       if (removed != null) {
         _signatureIndex.remove(removed.signature);
+        _cencSessions.remove(key);
       }
     }
+  }
+
+  /// 为 `mp4Cenc` 加密流提供原生 Range 206 随机访问解密代理（无需先下载完整 MP4）。
+  Future<void> _serveMp4CencProxy(
+    HttpRequest request,
+    _ProxyTokenEntry entry,
+  ) async {
+    final response = request.response;
+    final _Mp4CencStreamSession session;
+    try {
+      session = await _getOrInitCencSession(entry);
+    } on _UpstreamStatusException catch (e) {
+      response.statusCode = e.statusCode;
+      await response.close();
+      return;
+    } on DioException catch (e) {
+      response.statusCode =
+          e.type == DioExceptionType.connectionTimeout ||
+              e.type == DioExceptionType.receiveTimeout
+          ? HttpStatus.gatewayTimeout
+          : HttpStatus.badGateway;
+      await response.close();
+      return;
+    } on FormatException {
+      response.statusCode = HttpStatus.badGateway;
+      await response.close();
+      return;
+    }
+
+    final totalLength = session.totalLength;
+    response.headers.set(HttpHeaders.contentTypeHeader, session.contentType);
+    response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
+
+    final rangeHeader = request.headers.value(HttpHeaders.rangeHeader);
+    final bool isRangeRequest =
+        rangeHeader != null && rangeHeader.trim().isNotEmpty;
+
+    int start = 0;
+    int end = totalLength - 1;
+    if (isRangeRequest) {
+      final parsedRange = _parseRangeHeader(rangeHeader, totalLength);
+      if (parsedRange == null) {
+        response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
+        response.headers.set(
+          HttpHeaders.contentRangeHeader,
+          'bytes */$totalLength',
+        );
+        await response.close();
+        return;
+      }
+      start = parsedRange.$1;
+      end = parsedRange.$2;
+    }
+
+    final contentLen = end - start + 1;
+    if (isRangeRequest) {
+      response.statusCode = HttpStatus.partialContent;
+      response.headers.set(
+        HttpHeaders.contentRangeHeader,
+        'bytes $start-$end/$totalLength',
+      );
+    } else {
+      response.statusCode = HttpStatus.ok;
+    }
+    response.headers.set(
+      HttpHeaders.contentLengthHeader,
+      contentLen.toString(),
+    );
+
+    if (request.method == 'HEAD' || contentLen <= 0) {
+      await response.close();
+      return;
+    }
+
+    // 1. 若请求的区间完全命中已解密缓存的前缀（常见于播放器头部探测与 moov 解析），直接零网络延迟返回
+    final cachedLen = session.cachedHeadBytes.length;
+    if (end < cachedLen) {
+      response.add(Uint8List.sublistView(session.cachedHeadBytes, start, end + 1));
+      await response.close();
+      return;
+    }
+
+    var cursor = start;
+    if (cursor < cachedLen) {
+      try {
+        response.add(
+          Uint8List.sublistView(session.cachedHeadBytes, cursor, cachedLen),
+        );
+      } on Object {
+        return;
+      }
+      cursor = cachedLen;
+    }
+
+    // 2. 剩余区间直接向上游发起 Range 流式拉取，边收边解密吐给播放器
+    final forwardHeaders = <String, dynamic>{
+      ...entry.headers,
+      HttpHeaders.rangeHeader: 'bytes=$cursor-$end',
+    };
+
+    final Response<ResponseBody> upstream;
+    try {
+      upstream = await _dio.request<ResponseBody>(
+        entry.targetUrl,
+        options: Options(
+          method: 'GET',
+          headers: forwardHeaders,
+          responseType: ResponseType.stream,
+          validateStatus: (_) => true,
+        ),
+      );
+    } on DioException {
+      try {
+        await response.close();
+      } on Object {
+        // 忽略客户端提前断开
+      }
+      return;
+    }
+
+    final status = upstream.statusCode ?? HttpStatus.badGateway;
+    final upstreamBody = upstream.data;
+    if (upstreamBody == null || status < 200 || status >= 300) {
+      try {
+        await response.close();
+      } on Object {
+        // 忽略已写出响应头的关闭异常
+      }
+      return;
+    }
+
+    // 兼容部分上游忽略 Range 直接返回 200 全文件的情况
+    var upstreamPos = status == HttpStatus.partialContent
+        ? (_parseContentRangeStart(
+              upstream.headers.value(HttpHeaders.contentRangeHeader),
+            ) ??
+            cursor)
+        : 0;
+
+    try {
+      await for (final chunk in upstreamBody.stream) {
+        if (chunk.isEmpty) continue;
+        final chunkStart = upstreamPos;
+        final chunkEnd = chunkStart + chunk.length;
+        upstreamPos = chunkEnd;
+
+        if (chunkEnd <= cursor) continue;
+        if (chunkStart > end) break;
+
+        final takeStart = cursor > chunkStart ? cursor - chunkStart : 0;
+        final takeEnd = (end + 1) < chunkEnd ? (end + 1) - chunkStart : chunk.length;
+        if (takeEnd <= takeStart) continue;
+
+        final filePos = chunkStart + takeStart;
+        final slice = (takeStart == 0 && takeEnd == chunk.length)
+            ? chunk
+            : Uint8List.sublistView(chunk, takeStart, takeEnd);
+        final decrypted = session.plan.decryptSliceCopy(filePos, slice);
+        response.add(decrypted);
+        cursor = filePos + decrypted.length;
+        if (cursor > end) break;
+      }
+      await response.close();
+    } on Object {
+      // 播放器 seek 或关闭时可能主动断开连接，静默结束即可
+    }
+  }
+
+  Future<_Mp4CencStreamSession> _getOrInitCencSession(
+    _ProxyTokenEntry entry,
+  ) {
+    final existing = _cencSessions[entry.token];
+    if (existing != null) {
+      return Future<_Mp4CencStreamSession>.value(existing);
+    }
+    final inflight = _cencInitInflight[entry.token];
+    if (inflight != null) {
+      return inflight;
+    }
+
+    final task = _initCencSession(entry).then((session) {
+      if (_cencSessions.length >= _maxCencSessionCount) {
+        _cencSessions.remove(_cencSessions.keys.first);
+      }
+      _cencSessions[entry.token] = session;
+      return session;
+    }).whenComplete(() {
+      _cencInitInflight.remove(entry.token);
+    });
+    _cencInitInflight[entry.token] = task;
+    return task;
+  }
+
+  Future<_Mp4CencStreamSession> _initCencSession(_ProxyTokenEntry entry) async {
+    final key16 = Mp4CencDecryptor.parseKey(entry.decrypt?.key);
+
+    // 1. 拉取首段探测块获取总文件长度与顶层盒布局
+    final probe = await _fetchUpstreamRangeBytes(
+      entry,
+      start: 0,
+      end: _cencProbeChunkSize - 1,
+    );
+    final probeBytes = probe.bytes;
+    final totalLength = probe.totalLength;
+    if (totalLength <= 0 || !Mp4CencDecryptor.isValidMp4Head(probeBytes)) {
+      throw const FormatException('上游响应不是有效的 MP4 视频头');
+    }
+
+    // 2. 定位并提取完整 moov 盒（兼容 moov 前置、大 moov 以及 moov 后置三种布局）
+    var loc = Mp4CencDecryptor.locateMoov(
+      probeBytes,
+      sliceFileOffset: 0,
+      totalFileLength: totalLength,
+    );
+
+    Uint8List? moovBytes;
+    int? moovOffset;
+
+    if (loc.found && loc.moovOffset != null && loc.moovSize != null) {
+      moovOffset = loc.moovOffset!;
+      final moovEnd = moovOffset + loc.moovSize!;
+      if (moovEnd <= probeBytes.length) {
+        moovBytes = Uint8List.sublistView(probeBytes, moovOffset, moovEnd);
+      } else {
+        final fetched = await _fetchUpstreamRangeBytes(
+          entry,
+          start: moovOffset,
+          end: moovEnd - 1,
+        );
+        moovBytes = fetched.bytes;
+      }
+    } else {
+      var scanOffset = loc.nextScanOffset;
+      for (var hop = 0; hop < 8 && scanOffset != null && scanOffset < totalLength; hop++) {
+        final scanEnd = min(scanOffset + _cencProbeChunkSize - 1, totalLength - 1);
+        final fetched = await _fetchUpstreamRangeBytes(
+          entry,
+          start: scanOffset,
+          end: scanEnd,
+        );
+        loc = Mp4CencDecryptor.locateMoov(
+          fetched.bytes,
+          sliceFileOffset: scanOffset,
+          totalFileLength: totalLength,
+        );
+        if (loc.found && loc.moovOffset != null && loc.moovSize != null) {
+          moovOffset = loc.moovOffset!;
+          final moovSize = loc.moovSize!;
+          final localStart = moovOffset - scanOffset;
+          if (localStart >= 0 && localStart + moovSize <= fetched.bytes.length) {
+            moovBytes = Uint8List.sublistView(
+              fetched.bytes,
+              localStart,
+              localStart + moovSize,
+            );
+          } else {
+            final fullMoov = await _fetchUpstreamRangeBytes(
+              entry,
+              start: moovOffset,
+              end: moovOffset + moovSize - 1,
+            );
+            moovBytes = fullMoov.bytes;
+          }
+          break;
+        }
+        if (loc.nextScanOffset == null || loc.nextScanOffset! <= scanOffset) {
+          break;
+        }
+        scanOffset = loc.nextScanOffset;
+      }
+    }
+
+    if (moovBytes == null || moovOffset == null) {
+      throw const FormatException('未能从上游 MP4 定位到 moov 盒');
+    }
+
+    final isFullFile = probeBytes.length == totalLength;
+    final plan = Mp4CencDecryptor.parseMoov(
+      moovBytes: moovBytes,
+      moovOffset: moovOffset,
+      key16: key16,
+      fullFileBytes: isFullFile ? probeBytes : null,
+    );
+
+    // 预解密首段缓存，确保播放器首帧探测零额外网络请求
+    final cachedHeadBytes = plan.decryptSliceCopy(0, probeBytes);
+
+    final rawType = probe.contentType.trim();
+    final contentType =
+        (rawType.isEmpty || rawType.toLowerCase() == 'application/octet-stream')
+            ? 'video/mp4'
+            : rawType;
+
+    return _Mp4CencStreamSession(
+      totalLength: totalLength,
+      contentType: contentType,
+      plan: plan,
+      cachedHeadBytes: cachedHeadBytes,
+    );
+  }
+
+  Future<({Uint8List bytes, int totalLength, String contentType})>
+      _fetchUpstreamRangeBytes(
+    _ProxyTokenEntry entry, {
+    required int start,
+    required int end,
+  }) async {
+    final forwardHeaders = <String, dynamic>{
+      ...entry.headers,
+      HttpHeaders.rangeHeader: 'bytes=$start-$end',
+    };
+    final resp = await _dio.request<ResponseBody>(
+      entry.targetUrl,
+      options: Options(
+        method: 'GET',
+        headers: forwardHeaders,
+        responseType: ResponseType.stream,
+        validateStatus: (_) => true,
+      ),
+    );
+    final status = resp.statusCode ?? HttpStatus.badGateway;
+    final body = resp.data;
+    if (body == null || status < 200 || status >= 300) {
+      throw _UpstreamStatusException(status);
+    }
+    final rawBytes = await _collectBytes(body.stream);
+    final contentType = resp.headers.value(HttpHeaders.contentTypeHeader) ?? '';
+
+    int totalLength;
+    if (status == HttpStatus.partialContent) {
+      totalLength =
+          _parseContentRangeTotal(
+            resp.headers.value(HttpHeaders.contentRangeHeader),
+          ) ??
+          rawBytes.length;
+      return (bytes: rawBytes, totalLength: totalLength, contentType: contentType);
+    }
+
+    // 上游返回 200（忽略了 Range）时，裁剪出目标区间
+    totalLength = rawBytes.length;
+    final clampedStart = start.clamp(0, rawBytes.length);
+    final clampedEnd = min(end + 1, rawBytes.length);
+    final sliced = (clampedStart == 0 && clampedEnd == rawBytes.length)
+        ? rawBytes
+        : Uint8List.sublistView(rawBytes, clampedStart, clampedEnd);
+    return (bytes: sliced, totalLength: totalLength, contentType: contentType);
+  }
+
+  int? _parseContentRangeTotal(String? header) {
+    if (header == null || header.isEmpty) return null;
+    final match = _contentRangePattern.firstMatch(header.trim());
+    if (match == null) return null;
+    final totalStr = match.group(3);
+    if (totalStr == null || totalStr == '*') return null;
+    return int.tryParse(totalStr);
+  }
+
+  int? _parseContentRangeStart(String? header) {
+    if (header == null || header.isEmpty) return null;
+    final match = _contentRangePattern.firstMatch(header.trim());
+    if (match == null) return null;
+    return int.tryParse(match.group(1) ?? '');
   }
 
   Future<void> _pruneEmptyDirectories(Directory dir) async {

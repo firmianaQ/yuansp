@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:pointycastle/export.dart';
 import 'package:ysp_protocol/ysp_protocol.dart';
 
+import 'mp4_cenc_decryptor.dart';
+
 /// 媒体字节解密工具类，支持循环异或、AES-CBC 与 AES-ECB 解密及明文图片魔数校验。
 abstract final class MediaDecryptor {
   static final RegExp _hexPattern = RegExp(r'^[0-9a-fA-F]+$');
@@ -12,6 +14,11 @@ abstract final class MediaDecryptor {
   static Uint8List decryptBytes(Uint8List sourceBytes, MediaDecryptSpec? spec) {
     if (spec == null || !spec.isEnabled || sourceBytes.isEmpty) {
       return sourceBytes;
+    }
+
+    if (spec.algorithm == MediaDecryptAlgorithm.mp4Cenc) {
+      final key16 = Mp4CencDecryptor.parseKey(spec.key);
+      return Mp4CencDecryptor.decryptFullBytes(sourceBytes, key16);
     }
 
     if (spec.headerMagicCheck && isPlainImage(sourceBytes)) {
@@ -55,6 +62,8 @@ abstract final class MediaDecryptor {
           isCbc: false,
           allowRawBlockFallback: hasPartialLimit,
         );
+      case MediaDecryptAlgorithm.mp4Cenc:
+        return sourceBytes;
     }
 
     if (!hasPartialLimit) {
@@ -110,6 +119,8 @@ abstract final class MediaDecryptor {
           isCbc: false,
           rawBlocksOnly: hasPartialLimit && targetSlice.length % 16 == 0,
         );
+      case MediaDecryptAlgorithm.mp4Cenc:
+        throw UnsupportedError('mp4Cenc 为容器级加密方案，不支持通过平铺字节流直接加密');
     }
 
     if (!hasPartialLimit) {

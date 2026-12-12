@@ -286,7 +286,8 @@
             "none",
             "xor",
             "aesCbc",
-            "aesEcb"
+            "aesEcb",
+            "mp4Cenc"
           ],
           "default": "none"
         },

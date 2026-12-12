@@ -100,6 +100,25 @@ void main() {
       expect(item.playStream?.ttlSeconds, equals(3600));
     });
 
+    test('MediaDecryptSpec 支持 mp4Cenc 序列化与多别名解析', () {
+      const spec = MediaDecryptSpec(
+        algorithm: MediaDecryptAlgorithm.mp4Cenc,
+        key: '00112233445566778899aabbccddeeff',
+      );
+      final roundtrip = MediaDecryptSpec.fromJson(spec.toJson());
+      expect(roundtrip.algorithm, equals(MediaDecryptAlgorithm.mp4Cenc));
+      expect(roundtrip.isEnabled, isTrue);
+      expect(roundtrip.key, equals('00112233445566778899aabbccddeeff'));
+
+      for (final alias in ['mp4Cenc', 'mp4-cenc', 'mp4_cenc', 'cenc']) {
+        final parsed = MediaDecryptSpec.fromJson({
+          'algorithm': alias,
+          'key': '00112233445566778899aabbccddeeff',
+        });
+        expect(parsed.algorithm, equals(MediaDecryptAlgorithm.mp4Cenc));
+      }
+    });
+
     test('YspException 输出清晰中文错误信息', () {
       const err = YspException(
         YspErrorCode.checksumMismatch,

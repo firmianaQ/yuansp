@@ -132,7 +132,7 @@
 - `headers`: 播放器向 CDN 拉流时必须携带的请求头（通过本地代理透传）
 - `subtitles`: `SubtitleTrack[]`（`{ label, language, url, format: "vtt"|"srt"|"ass" }`）
 - `danmakuUrl`: 弹幕接口地址
-- `decrypt`: `MediaDecryptSpec`（`{ algorithm: "none"|"xor"|"aesCbc"|"aesEcb", key?, iv?, byteLength: -1, headerMagicCheck: true }`）
+- `decrypt`: `MediaDecryptSpec`（`{ algorithm: "none"|"xor"|"aesCbc"|"aesEcb"|"mp4Cenc", key?, iv?, byteLength: -1, headerMagicCheck: true }`）
 - `sniff`: `SniffSpec`（`{ pageUrl, urlPattern, headers, timeoutMs }`）
 - `ttlSeconds`: 链接有效时长（秒），客户端自动避免永久缓存有时效签名的地址
 - `alternatives`: `PlayableStream[]`（同集下的多清晰度备选流）

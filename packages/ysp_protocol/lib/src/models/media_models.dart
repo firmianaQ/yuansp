@@ -13,6 +13,9 @@ enum MediaDecryptAlgorithm {
 
   /// AES-ECB-PKCS7 对称解密。
   aesEcb,
+
+  /// ISO-BMFF MP4 CENC（ISO/IEC 23001-7 AES-128-CTR）容器级流式解密。
+  mp4Cenc,
 }
 
 /// 流封装格式提示。
@@ -80,6 +83,8 @@ class MediaDecryptSpec {
       'xor' => MediaDecryptAlgorithm.xor,
       'aescbc' || 'aes-cbc' || 'aes_cbc' => MediaDecryptAlgorithm.aesCbc,
       'aesecb' || 'aes-ecb' || 'aes_ecb' => MediaDecryptAlgorithm.aesEcb,
+      'mp4cenc' || 'mp4-cenc' || 'mp4_cenc' || 'cenc' =>
+        MediaDecryptAlgorithm.mp4Cenc,
       _ => MediaDecryptAlgorithm.none,
     };
     return MediaDecryptSpec(

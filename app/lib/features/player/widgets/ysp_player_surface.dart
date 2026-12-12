@@ -469,16 +469,20 @@ class YspPlayerController extends ChangeNotifier {
     } else if (!_usingLocalCache &&
         proxyServer != null &&
         (needsDecrypt || (isHttpStream && headers.isNotEmpty))) {
-      if (!proxyServer.isRunning) {
-        try {
-          await proxyServer.start();
-        } catch (_) {}
+      final alreadyProxied = proxyServer.baseUrl.isNotEmpty &&
+          playUrl.startsWith(proxyServer.baseUrl);
+      if (!alreadyProxied) {
+        if (!proxyServer.isRunning) {
+          try {
+            await proxyServer.start();
+          } catch (_) {}
+        }
+        playUrl = proxyServer.buildReverseProxyUrl(
+          playUrl,
+          headers: headers,
+          decrypt: needsDecrypt ? targetStream.decrypt : null,
+        );
       }
-      playUrl = proxyServer.buildReverseProxyUrl(
-        playUrl,
-        headers: headers,
-        decrypt: needsDecrypt ? targetStream.decrypt : null,
-      );
       headers = const {};
     }
 
@@ -555,16 +559,20 @@ class YspPlayerController extends ChangeNotifier {
       }
     } else if (proxyServer != null &&
         (needsDecrypt || (isHttpStream && headers.isNotEmpty))) {
-      if (!proxyServer.isRunning) {
-        try {
-          await proxyServer.start();
-        } catch (_) {}
+      final alreadyProxied = proxyServer.baseUrl.isNotEmpty &&
+          url.startsWith(proxyServer.baseUrl);
+      if (!alreadyProxied) {
+        if (!proxyServer.isRunning) {
+          try {
+            await proxyServer.start();
+          } catch (_) {}
+        }
+        url = proxyServer.buildReverseProxyUrl(
+          url,
+          headers: headers,
+          decrypt: needsDecrypt ? target.decrypt : null,
+        );
       }
-      url = proxyServer.buildReverseProxyUrl(
-        url,
-        headers: headers,
-        decrypt: needsDecrypt ? target.decrypt : null,
-      );
       headers = const {};
     }
 
