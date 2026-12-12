@@ -323,6 +323,7 @@ const String lanWebConsoleHtml = r'''<!DOCTYPE html>
         <button type="submit">搜索</button>
       </form>
       <div class="top-actions">
+        <button class="pill-btn" id="favNavBtn" type="button">收藏</button>
         <button class="pill-btn" id="historyBtn" type="button">观看记录</button>
       </div>
     </div>
@@ -344,6 +345,7 @@ const String lanWebConsoleHtml = r'''<!DOCTYPE html>
       <div class="player-header">
         <button class="back-btn" id="backBtn" type="button">← 返回</button>
         <div class="player-title" id="detailTitle">加载中...</div>
+        <button class="pill-btn" id="favToggleBtn" type="button">♡ 收藏</button>
       </div>
       <div class="player-layout">
         <div>
@@ -415,6 +417,7 @@ const String lanWebConsoleHtml = r'''<!DOCTYPE html>
       detail: null,
       detailSourceId: '',
       detailVideoId: '',
+      isFavorite: false,
       routeIndex: 0,
       epIndex: -1,
       epReversed: false,
@@ -489,6 +492,7 @@ const String lanWebConsoleHtml = r'''<!DOCTYPE html>
       state.activeTab = null;
       state.page = 1;
       $('historyBtn').classList.remove('active');
+      $('favNavBtn').classList.remove('active');
       renderSources();
       $('tabChips').innerHTML = '';
       $('loadMoreBtn').style.display = 'none';
@@ -612,6 +616,7 @@ const String lanWebConsoleHtml = r'''<!DOCTYPE html>
       state.mode = 'search';
       state.searchQuery = q;
       $('historyBtn').classList.remove('active');
+      $('favNavBtn').classList.remove('active');
       renderSources();
       $('tabChips').innerHTML = '';
       $('loadMoreBtn').style.display = 'none';
@@ -650,6 +655,7 @@ const String lanWebConsoleHtml = r'''<!DOCTYPE html>
       closePlayer();
       state.mode = 'history';
       $('historyBtn').classList.add('active');
+      $('favNavBtn').classList.remove('active');
       renderSources();
       $('tabChips').innerHTML = '';
       $('loadMoreBtn').style.display = 'none';
@@ -683,6 +689,76 @@ const String lanWebConsoleHtml = r'''<!DOCTYPE html>
         area.appendChild(grid);
       } catch (e) {
         $('contentArea').innerHTML = '<div class="status-box">加载观看记录失败：' + esc(e.message) + '</div>';
+      }
+    }
+
+    async function openFavorites() {
+      closePlayer();
+      state.mode = 'favorites';
+      $('favNavBtn').classList.add('active');
+      $('historyBtn').classList.remove('active');
+      renderSources();
+      $('tabChips').innerHTML = '';
+      $('loadMoreBtn').style.display = 'none';
+      $('contentArea').innerHTML = '<div class="status-box">正在加载电脑端收藏剧集...</div>';
+      try {
+        const res = await apiJson('/api/favorites');
+        const list = res.items || [];
+        const area = $('contentArea');
+        area.innerHTML = '';
+        if (list.length === 0) {
+          area.innerHTML = '<div class="status-box">暂无收藏剧集，点进剧集详情右上角即可收藏。</div>';
+          return;
+        }
+        const h = document.createElement('div');
+        h.className = 'section-title';
+        h.innerHTML = '<span>我的收藏（与电脑端实时同步）</span><small>' + list.length + ' 部</small>';
+        area.appendChild(h);
+        const grid = document.createElement('div');
+        grid.className = 'grid';
+        for (const item of list) {
+          grid.appendChild(createMediaCard({
+            id: item.videoId,
+            title: item.title,
+            subtitle: item.episodeTitle ? ('看到 ' + item.episodeTitle) : (item.subtitle || '点击观看'),
+            badge: item.pinned ? '置顶' : '',
+            coverUrl: item.coverUrl || '',
+            resumeEpisodeId: item.episodeId || '',
+            resumeRouteIndex: item.routeIndex || 0,
+            resumePositionMs: item.positionMs || 0,
+          }, item.sourceId));
+        }
+        area.appendChild(grid);
+      } catch (e) {
+        $('contentArea').innerHTML = '<div class="status-box">加载收藏失败：' + esc(e.message) + '</div>';
+      }
+    }
+
+    function updateFavBtnUi() {
+      const btn = $('favToggleBtn');
+      btn.textContent = state.isFavorite ? '♥ 已收藏' : '♡ 收藏';
+      btn.classList.toggle('active', Boolean(state.isFavorite));
+    }
+
+    async function toggleCurrentFavorite() {
+      if (!state.detail) return;
+      try {
+        const res = await apiJson('/api/favorites', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sourceId: state.detailSourceId,
+            videoId: state.detail.id || state.detailVideoId,
+            title: state.detail.title || '',
+            coverUrl: state.detail.rawCoverUrl || state.detail.coverUrl || '',
+            subtitle: state.detail.remarks || '',
+          }),
+        });
+        state.isFavorite = Boolean(res.isFavorite);
+        updateFavBtnUi();
+        showToast(state.isFavorite ? '已收藏剧集' : '已取消收藏');
+      } catch (e) {
+        showToast('收藏操作失败：' + e.message);
       }
     }
 
@@ -738,6 +814,8 @@ const String lanWebConsoleHtml = r'''<!DOCTYPE html>
         }
         const res = await apiJson('/api/detail?' + qs.toString());
         state.detail = res.detail;
+        state.isFavorite = Boolean(res.isFavorite);
+        updateFavBtnUi();
         const hist = res.history || null;
         const resumeEpId = item.resumeEpisodeId || (hist ? hist.episodeId : '');
         const resumeRoute = item.resumeRouteIndex || (hist ? hist.routeIndex : 0);
@@ -1014,6 +1092,8 @@ const String lanWebConsoleHtml = r'''<!DOCTYPE html>
     };
     $('backBtn').onclick = closePlayer;
     $('historyBtn').onclick = openHistory;
+    $('favNavBtn').onclick = openFavorites;
+    $('favToggleBtn').onclick = toggleCurrentFavorite;
     $('searchForm').onsubmit = (e) => {
       e.preventDefault();
       runSearch($('searchInput').value);

@@ -55,6 +55,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
   final Map<String, PlayableStream> _resolvedStreams = {};
   final Map<String, VideoDetail> _detailCache = {};
   final Map<String, int> _selectedEpIndex = {};
+  final Set<String> _historyRestoredItemIds = {};
 
   bool _miniTopMode = false;
   bool _isDesktopFullscreen = false;
@@ -125,6 +126,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
       _activateItem(
         _currentIndex,
         initialSeekMs: widget.args.initialPositionMs,
+        preferredEpisodeId: widget.args.initialEpisodeId,
       );
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -343,8 +345,68 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
     );
   }
 
-  Future<(PlayableStream?, String episodeId, String episodeTitle, bool isOfflineHit)>
-      _resolveItemStream(MediaItem item, {int? episodeIndex}) async {
+  String _sourceIdFor(MediaItem item) {
+    return item.sourceId.isNotEmpty ? item.sourceId : _effectiveSource.id;
+  }
+
+  Future<void> _toggleFavorite(MediaItem item) async {
+    final sourceId = _sourceIdFor(item);
+    final key = '$sourceId::${item.id}';
+    final added = await _db.toggleFavorite(
+      FavoritesCompanion(
+        id: drift.Value(key),
+        sourceId: drift.Value(sourceId),
+        videoId: drift.Value(item.id),
+        title: drift.Value(item.title),
+        coverUrl: drift.Value(MediaCoverImage.encodeResource(item.cover)),
+        subtitle: drift.Value(item.subtitle),
+        score: drift.Value(item.score),
+        isShortVideo: const drift.Value(true),
+        pinned: const drift.Value(false),
+        extraJson: drift.Value(jsonEncode(item.toJson())),
+        createdAt: drift.Value(DateTime.now()),
+      ),
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(added ? '已收藏《${item.title}》' : '已取消收藏《${item.title}》'),
+      ),
+    );
+  }
+
+  Future<(PlayableStream?, String episodeId, String episodeTitle, bool isOfflineHit, int resumeSeekMs)>
+      _resolveItemStream(
+    MediaItem item, {
+    int? episodeIndex,
+    String? preferredEpisodeId,
+    int requestedSeekMs = 0,
+  }) async {
+    final sourceId = _sourceIdFor(item);
+    WatchHistory? savedHistory;
+    if (episodeIndex == null && _historyRestoredItemIds.add(item.id)) {
+      try {
+        savedHistory = await _db.getWatchHistory(sourceId, item.id);
+      } catch (_) {}
+    }
+
+    int resolveResumeSeekMs({String? matchedEpId, String? matchedEpTitle}) {
+      if (requestedSeekMs > 0) return requestedSeekMs;
+      if (savedHistory == null || savedHistory.positionMs <= 0) return 0;
+      if (savedHistory.durationMs > 0 &&
+          savedHistory.positionMs >= savedHistory.durationMs - 3000) {
+        return 0;
+      }
+      if (matchedEpId != null && matchedEpId.isNotEmpty) {
+        final sameId = savedHistory.episodeId == matchedEpId;
+        final sameTitle = matchedEpTitle != null &&
+            matchedEpTitle.trim().isNotEmpty &&
+            savedHistory.episodeTitle.trim() == matchedEpTitle.trim();
+        if (!sameId && !sameTitle) return 0;
+      }
+      return savedHistory.positionMs;
+    }
+
     if (_isLocal) {
       final localPath = (item.playStream?.url.trim().isNotEmpty ?? false)
           ? item.playStream!.url.trim()
@@ -352,7 +414,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
               ? item.cover!.url.trim()
               : (item.detailTarget?.id ?? item.id));
       final localStream = item.playStream ?? PlayableStream(url: localPath);
-      return (localStream, localPath, '本地视频', false);
+      return (localStream, localPath, '本地视频', false, resolveResumeSeekMs());
     }
 
     final execService = ref.read(sourceExecutionServiceProvider);
@@ -365,6 +427,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
     if (item.playStream != null &&
         item.playStream!.url.isNotEmpty &&
         _detailCache[item.id] == null) {
+      final seekMs = resolveResumeSeekMs();
       if (preferCache) {
         final localHit = downloader.getCompletedLocalPath(
           _effectiveSource.id,
@@ -372,12 +435,12 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
           episodeId: item.id,
         );
         if (localHit != null) {
-          return (_buildLocalCachedStream(localHit), item.id, '正片', true);
+          return (_buildLocalCachedStream(localHit), item.id, '正片', true, seekMs);
         }
       }
       final cacheKey = '${item.id}::0';
       if (_resolvedStreams.containsKey(cacheKey)) {
-        return (_resolvedStreams[cacheKey], item.id, '正片', false);
+        return (_resolvedStreams[cacheKey], item.id, '正片', false, seekMs);
       }
       final resolved = await execService.resolvePlayStream(
         _effectiveSource,
@@ -385,7 +448,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
         existing: item.playStream,
       );
       _resolvedStreams[cacheKey] = resolved;
-      return (resolved, item.id, '正片', false);
+      return (resolved, item.id, '正片', false, seekMs);
     }
 
     // 2. 带有详情锚点的作品/短剧：拉取剧集列表，支持断网时回退本地已缓存剧集
@@ -409,6 +472,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
         ? detail.routes.first.episodes
         : const <EpisodeItem>[];
     if (eps.isEmpty) {
+      final seekMs = resolveResumeSeekMs();
       if (preferCache) {
         final localHit = downloader.getCompletedLocalPath(
           _effectiveSource.id,
@@ -416,20 +480,49 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
           episodeId: item.id,
         );
         if (localHit != null) {
-          return (_buildLocalCachedStream(localHit), item.id, '正片', true);
+          return (_buildLocalCachedStream(localHit), item.id, '正片', true, seekMs);
         }
       }
       final fallback = await execService.resolvePlayStream(
         _effectiveSource,
         episodeId: item.id,
       );
-      return (fallback, item.id, '正片', false);
+      return (fallback, item.id, '正片', false, seekMs);
+    }
+
+    int? restoredIdx;
+    if (episodeIndex == null && _selectedEpIndex[item.id] == null) {
+      final targetEpId =
+          (preferredEpisodeId != null && preferredEpisodeId.trim().isNotEmpty)
+              ? preferredEpisodeId.trim()
+              : (savedHistory?.episodeId.trim() ?? '');
+      if (targetEpId.isNotEmpty) {
+        final matched = eps.indexWhere((e) => e.id == targetEpId);
+        if (matched >= 0) {
+          restoredIdx = matched;
+        }
+      }
+      if (restoredIdx == null &&
+          savedHistory != null &&
+          savedHistory.episodeTitle.trim().isNotEmpty) {
+        final savedTitle = savedHistory.episodeTitle.trim();
+        final matchedByTitle =
+            eps.indexWhere((e) => e.title.trim() == savedTitle);
+        if (matchedByTitle >= 0) {
+          restoredIdx = matchedByTitle;
+        }
+      }
     }
 
     final chosenIdx =
-        (episodeIndex ?? _selectedEpIndex[item.id] ?? 0).clamp(0, eps.length - 1);
+        (episodeIndex ?? _selectedEpIndex[item.id] ?? restoredIdx ?? 0)
+            .clamp(0, eps.length - 1);
     _selectedEpIndex[item.id] = chosenIdx;
     final ep = eps[chosenIdx];
+    final resumeSeekMs = resolveResumeSeekMs(
+      matchedEpId: ep.id,
+      matchedEpTitle: ep.title,
+    );
 
     // 3. 优先检查本地离线缓存：命中时彻底跳过远端解析，零流量秒开
     if (preferCache) {
@@ -439,7 +532,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
         episodeId: ep.id,
       );
       if (localHit != null) {
-        return (_buildLocalCachedStream(localHit), ep.id, ep.title, true);
+        return (_buildLocalCachedStream(localHit), ep.id, ep.title, true, resumeSeekMs);
       }
     }
 
@@ -449,13 +542,13 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
         !existingUrl.toLowerCase().startsWith('http://') &&
         !existingUrl.toLowerCase().startsWith('https://');
     if (isLocalStreamPath && File(existingUrl).existsSync()) {
-      return (ep.stream, ep.id, ep.title, true);
+      return (ep.stream, ep.id, ep.title, true, resumeSeekMs);
     }
 
     final cacheKey = '${item.id}::${ep.id}';
     final cached = _resolvedStreams[cacheKey];
     if (cached != null && cached.url.isNotEmpty) {
-      return (cached, ep.id, ep.title, false);
+      return (cached, ep.id, ep.title, false, resumeSeekMs);
     }
 
     final resolved = await execService.resolvePlayStream(
@@ -464,10 +557,14 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
       existing: ep.stream,
     );
     _resolvedStreams[cacheKey] = resolved;
-    return (resolved, ep.id, ep.title, false);
+    return (resolved, ep.id, ep.title, false, resumeSeekMs);
   }
 
-  Future<void> _activateItem(int index, {int initialSeekMs = 0}) async {
+  Future<void> _activateItem(
+    int index, {
+    int initialSeekMs = 0,
+    String? preferredEpisodeId,
+  }) async {
     if (index < 0 || index >= _items.length) return;
     final item = _items[index];
 
@@ -488,8 +585,12 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
     }
 
     try {
-      final (stream, epId, epTitle, isOfflineHit) =
-          await _resolveItemStream(item);
+      final (stream, epId, epTitle, isOfflineHit, resolvedSeekMs) =
+          await _resolveItemStream(
+        item,
+        preferredEpisodeId: preferredEpisodeId,
+        requestedSeekMs: initialSeekMs,
+      );
       if (!mounted || _currentIndex != index) return;
 
       final eps = _episodesFor(item);
@@ -510,7 +611,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
         stream: stream,
         episodeId: epId,
         episodeTitle: epTitle,
-        initialSeekMs: initialSeekMs,
+        initialSeekMs: resolvedSeekMs,
         isOfflineHit: isOfflineHit,
       );
     } catch (e) {
@@ -530,7 +631,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
       _resolvingCurrent = true;
     });
     try {
-      final (stream, epId, epTitle, isOfflineHit) = await _resolveItemStream(
+      final (stream, epId, epTitle, isOfflineHit, _) = await _resolveItemStream(
         item,
         episodeIndex: epIndex,
       );
@@ -610,7 +711,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
 
   void _preResolveNext(MediaItem nextItem) {
     if (_isLocal || nextItem.playStream == null) return;
-    _resolveItemStream(nextItem).catchError((_) => (null, '', '', false));
+    _resolveItemStream(nextItem).catchError((_) => (null, '', '', false, 0));
   }
 
   Future<void> _loadMoreItems() async {
@@ -674,6 +775,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
   }
 
   void _saveCurrentProgressSilently() {
+    if (_resolvingCurrent) return;
     final item = _currentItem;
     if (item == null) return;
     final posMs = _playerController.position.inMilliseconds;
@@ -715,7 +817,7 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
     }
 
     final downloader = ref.read(downloadServiceProvider);
-    final (stream, epId, epTitle, _) = await _resolveItemStream(item);
+    final (stream, epId, epTitle, _, _) = await _resolveItemStream(item);
     if (stream == null || stream.url.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1263,6 +1365,46 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
                           ),
                           child: Column(
                             children: [
+                              StreamBuilder<bool>(
+                                stream: _db.watchIsFavorite(
+                                  _sourceIdFor(item),
+                                  item.id,
+                                ),
+                                builder: (ctx, favSnap) {
+                                  final isFav = favSnap.data == true;
+                                  return ListTile(
+                                    leading: Icon(
+                                      isFav
+                                          ? Icons.favorite_rounded
+                                          : Icons.favorite_border_rounded,
+                                      color: isFav
+                                          ? const Color(0xFFFF3B5C)
+                                          : Colors.white,
+                                    ),
+                                    title: Text(
+                                      isFav ? '已收藏（点击取消）' : '收藏剧集',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    trailing: const Icon(
+                                      Icons.chevron_right_rounded,
+                                      color: Colors.white54,
+                                    ),
+                                    onTap: () {
+                                      Navigator.pop(ctx);
+                                      _toggleFavorite(item);
+                                    },
+                                  );
+                                },
+                              ),
+                              Divider(
+                                height: 1,
+                                indent: 16,
+                                endIndent: 16,
+                                color: Colors.white.withValues(alpha: 0.07),
+                              ),
                               if (!_isLocal && isSeries && item.canDownload) ...[
                                 ListTile(
                                   leading: const Icon(
@@ -1832,7 +1974,48 @@ class _ShortFeedPlayerPageState extends ConsumerState<ShortFeedPlayerPage> {
 
                 const SizedBox(width: 14),
 
-                // 右下角唯一菜单按钮（下载中带柔和进度指示）
+                // 收藏剧集快捷按钮
+                StreamBuilder<bool>(
+                  stream: _db.watchIsFavorite(_sourceIdFor(item), item.id),
+                  builder: (ctx, favSnap) {
+                    final isFav = favSnap.data == true;
+                    return Tooltip(
+                      message: isFav ? '取消收藏' : '收藏剧集',
+                      child: GestureDetector(
+                        key: const Key('short_feed_favorite_button'),
+                        onTap: () => _toggleFavorite(item),
+                        child: Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.45),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: isFav
+                                  ? const Color(0xFFFF3B5C)
+                                      .withValues(alpha: 0.65)
+                                  : Colors.white.withValues(alpha: 0.22),
+                              width: 1,
+                            ),
+                          ),
+                          child: Icon(
+                            isFav
+                                ? Icons.favorite_rounded
+                                : Icons.favorite_border_rounded,
+                            color: isFav
+                                ? const Color(0xFFFF3B5C)
+                                : Colors.white,
+                            size: 21,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+
+                const SizedBox(width: 10),
+
+                // 右下角菜单按钮（下载中带柔和进度指示）
                 StreamBuilder<List<DownloadTaskRecord>>(
                   stream: downloader.tasksStream,
                   initialData: downloader.currentTasks,

@@ -475,8 +475,11 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
       case 'downloads':
         context.push(AppRoutePaths.downloads);
         break;
+      case 'favorites':
+        context.push('${AppRoutePaths.library}?tab=1');
+        break;
       case 'history':
-        context.push(AppRoutePaths.library);
+        context.push('${AppRoutePaths.library}?tab=0');
         break;
       case 'settings':
         context.push(AppRoutePaths.settings);
@@ -699,6 +702,13 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
                             child: _MenuEntryRow(
                               icon: Icons.download_done_rounded,
                               label: '下载管理',
+                            ),
+                          ),
+                          const PopupMenuItem(
+                            value: 'favorites',
+                            child: _MenuEntryRow(
+                              icon: Icons.favorite_border_rounded,
+                              label: '我的收藏',
                             ),
                           ),
                           const PopupMenuItem(

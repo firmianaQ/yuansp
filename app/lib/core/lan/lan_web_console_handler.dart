@@ -89,6 +89,13 @@ class LanWebConsoleHandler {
             await _handleGetHistory(request, origin);
           }
           return true;
+        case '/api/favorites':
+          if (request.method == 'POST') {
+            await _handleToggleFavorite(request);
+          } else {
+            await _handleGetFavorites(request, origin);
+          }
+          return true;
         default:
           await _sendJson(
             request,
@@ -327,8 +334,12 @@ class LanWebConsoleHandler {
 
     final detail = await executionService.loadVideoDetail(source, target);
     final history = await database.getWatchHistory(source.id, detail.id);
+    final isFavorite = await database
+        .watchIsFavorite(source.id, detail.id)
+        .first;
 
     await _sendJson(request, {
+      'isFavorite': isFavorite,
       'detail': {
         'id': detail.id,
         'sourceId': detail.sourceId.isNotEmpty ? detail.sourceId : source.id,
@@ -493,6 +504,70 @@ class LanWebConsoleHandler {
       ),
     );
     await _sendJson(request, {'ok': true});
+  }
+
+  Future<void> _handleGetFavorites(HttpRequest request, String origin) async {
+    final rows = await database.watchFavoritesStream().first;
+    final histories = await database.watchHistoriesStream().first;
+    final historyByKey = <String, WatchHistory>{
+      for (final h in histories) h.id: h,
+    };
+    final items = rows
+        .map((row) {
+          final h = historyByKey[row.id];
+          return {
+            'id': row.id,
+            'sourceId': row.sourceId,
+            'videoId': row.videoId,
+            'title': row.title,
+            'coverUrl': _rewriteOriginIfOwnProxy(row.coverUrl ?? '', origin),
+            'subtitle': row.subtitle ?? '',
+            'pinned': row.pinned,
+            if (h != null) 'episodeId': h.episodeId,
+            if (h != null) 'episodeTitle': h.episodeTitle,
+            if (h != null) 'routeIndex': h.routeIndex,
+            if (h != null) 'positionMs': h.positionMs,
+          };
+        })
+        .toList(growable: false);
+    await _sendJson(request, {'items': items});
+  }
+
+  Future<void> _handleToggleFavorite(HttpRequest request) async {
+    final bodyText = await utf8.decodeStream(request);
+    if (bodyText.trim().isEmpty) {
+      await _sendJson(request, {'error': '请求体为空'}, statusCode: HttpStatus.badRequest);
+      return;
+    }
+    final decoded = jsonDecode(bodyText);
+    if (decoded is! Map) {
+      await _sendJson(request, {'error': '参数格式无效'}, statusCode: HttpStatus.badRequest);
+      return;
+    }
+    final map = JsonHelpers.asMap(decoded);
+    final sourceId = JsonHelpers.asString(map['sourceId']).trim();
+    final videoId = JsonHelpers.asString(map['videoId']).trim();
+    final title = JsonHelpers.asString(map['title']).trim();
+    if (sourceId.isEmpty || videoId.isEmpty || title.isEmpty) {
+      await _sendJson(request, {'error': '缺少必要剧集信息'}, statusCode: HttpStatus.badRequest);
+      return;
+    }
+
+    final key = '$sourceId::$videoId';
+    final added = await database.toggleFavorite(
+      FavoritesCompanion(
+        id: drift.Value(key),
+        sourceId: drift.Value(sourceId),
+        videoId: drift.Value(videoId),
+        title: drift.Value(title),
+        coverUrl: drift.Value(JsonHelpers.asNullableString(map['coverUrl'])),
+        subtitle: drift.Value(JsonHelpers.asNullableString(map['subtitle'])),
+        isShortVideo: const drift.Value(true),
+        pinned: const drift.Value(false),
+        createdAt: drift.Value(DateTime.now()),
+      ),
+    );
+    await _sendJson(request, {'isFavorite': added});
   }
 
   Map<String, dynamic> _serializeMediaItem(MediaItem item, String origin) {
