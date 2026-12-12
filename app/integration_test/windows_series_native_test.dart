@@ -19,7 +19,6 @@ import 'package:yuansp_app/core/database/app_database.dart';
 import 'package:yuansp_app/core/providers/app_providers.dart';
 import 'package:yuansp_app/core/storage/device_storage_service.dart';
 import 'package:yuansp_app/core/window/desktop_window_service.dart';
-import 'package:yuansp_app/features/player/application/windows_series.dart';
 import 'package:yuansp_app/features/player/presentation/video_detail_player_page.dart';
 import 'package:yuansp_app/features/player/presentation/windows_series_page.dart';
 import 'package:yuansp_app/features/player/widgets/ysp_player_surface.dart';
@@ -142,7 +141,7 @@ Future<void> _activate(WidgetTester tester, Finder control) async {
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pump();
   }
-  fail('Tab 无法把焦点移到 ${control.description}');
+  fail('Tab 无法把焦点移到 $control');
 }
 
 void main() {
@@ -277,8 +276,10 @@ void main() {
 
         if (keyboard) {
           await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+          await tester.pump();
           await _wait(tester, () => window.isFullScreen, 'F 进入真全屏');
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pump();
           await _wait(tester, () => !window.isFullScreen, 'Esc 退出真全屏');
           await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
           await _wait(
