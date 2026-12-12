@@ -367,6 +367,11 @@ void main() {
     testWidgets('短视频页按 W 进入迷你分栏切选其他视频后再按 W 还原时同步显示新视频画布而非旧占位图', (
       tester,
     ) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
       drift.driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(db.close);
@@ -422,8 +427,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.text('展开沉浸流'), findsOneWidget);
 
-      // 在底部网格选择第 3 条视频
-      await tester.tap(find.text('本地视频三').last);
+      // 在底部网格选择第 3 条视频（先确保标题滚入可视区域再点击，避免小视口下命中越界）
+      final thirdVideoTitle = find.text('本地视频三').last;
+      await tester.ensureVisible(thirdVideoTitle);
+      await tester.pump();
+      await tester.tap(thirdVideoTitle);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 150));
 
