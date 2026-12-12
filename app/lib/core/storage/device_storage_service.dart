@@ -186,6 +186,7 @@ class DeviceStorageService {
   );
 
   static const String _manualVideosPrefsKey = 'yuansp_manual_local_videos_v1';
+  static const String _scanDirsPrefsKey = 'yuansp_local_video_scan_dirs_v1';
   static const int _maxSourceInspectBytes = 2 * 1024 * 1024;
 
   static const Set<String> _videoExtensions = {
@@ -198,7 +199,20 @@ class DeviceStorageService {
     '.m4v',
     '.ts',
     '.m3u8',
+    '.wmv',
+    '.rmvb',
+    '.mpg',
+    '.mpeg',
+    '.3gp',
+    '.m2ts',
+    '.vob',
+    '.f4v',
   };
+
+  String _canonicalPathKey(String rawPath) {
+    final normalized = p.normalize(rawPath.trim());
+    return Platform.isWindows ? normalized.toLowerCase() : normalized;
+  }
 
   /// 申请系统本地视频读取权限（Android 运行时权限）。
   Future<bool> requestVideoPermission() async {
@@ -235,7 +249,9 @@ class DeviceStorageService {
             for (final item in rawItems) {
               if (item is! Map) continue;
               final path = item['path']?.toString() ?? '';
-              if (path.isEmpty || !seenPaths.add(path)) continue;
+              if (path.isEmpty || !seenPaths.add(_canonicalPathKey(path))) {
+                continue;
+              }
               found.add(
                 DeviceVideoItem(
                   id: item['id']?.toString() ?? _pathHash(path),
@@ -262,11 +278,19 @@ class DeviceStorageService {
       await _scanNonAndroidVideoDirs(found, seenPaths);
     }
 
+    // 扫描用户自定义的本地视频目录（支持全平台、深层子目录递归）
+    final customDirs = await getCustomScanDirectories();
+    for (final dirPath in customDirs) {
+      final dir = Directory(dirPath);
+      if (!await dir.exists()) continue;
+      await _walkVideoDir(dir, found, seenPaths, depth: 0, maxDepth: 6);
+    }
+
     // 合并用户手动选取并保存的本地视频文件路径，并补齐首帧缩略图与媒体元信息
     final manualPaths = await _readManualVideoPaths();
     final pendingManual = <String>[];
     for (final path in manualPaths) {
-      if (!seenPaths.add(path)) continue;
+      if (!seenPaths.add(_canonicalPathKey(path))) continue;
       if (await File(path).exists()) {
         pendingManual.add(path);
       }
@@ -346,6 +370,83 @@ class DeviceStorageService {
     final existing = prefs.getStringList(_manualVideosPrefsKey) ?? <String>[];
     existing.removeWhere((p) => p == path);
     await prefs.setStringList(_manualVideosPrefsKey, existing);
+  }
+
+  /// 读取用户自定义的本地视频扫描目录列表。
+  Future<List<String>> getCustomScanDirectories() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getStringList(_scanDirsPrefsKey) ?? const <String>[];
+  }
+
+  /// 添加自定义本地视频扫描目录（返回 true 表示新增成功，false 表示已存在或无效）。
+  Future<bool> addCustomScanDirectory(String rawPath) async {
+    final trimmed = rawPath.trim();
+    if (trimmed.isEmpty) return false;
+    final normalized = p.normalize(trimmed);
+    final key = _canonicalPathKey(normalized);
+    final prefs = await SharedPreferences.getInstance();
+    final existing = List<String>.from(
+      prefs.getStringList(_scanDirsPrefsKey) ?? const <String>[],
+    );
+    if (existing.any((e) => _canonicalPathKey(e) == key)) {
+      return false;
+    }
+    existing.add(normalized);
+    await prefs.setStringList(_scanDirsPrefsKey, existing);
+    return true;
+  }
+
+  /// 移除指定的自定义本地视频扫描目录。
+  Future<void> removeCustomScanDirectory(String dirPath) async {
+    final key = _canonicalPathKey(dirPath);
+    final prefs = await SharedPreferences.getInstance();
+    final existing = List<String>.from(
+      prefs.getStringList(_scanDirsPrefsKey) ?? const <String>[],
+    );
+    existing.removeWhere((e) => _canonicalPathKey(e) == key);
+    await prefs.setStringList(_scanDirsPrefsKey, existing);
+  }
+
+  /// 获取当前平台默认自动扫描的系统视频目录列表（仅返回实际存在的目录）。
+  Future<List<String>> getDefaultScanDirectories() async {
+    if (kIsWeb || Platform.isAndroid) return const <String>[];
+    final candidates = <String>[];
+    final seen = <String>{};
+    void addDir(String path) {
+      final norm = p.normalize(path);
+      if (norm.isNotEmpty && seen.add(_canonicalPathKey(norm))) {
+        candidates.add(norm);
+      }
+    }
+
+    if (Platform.isIOS) {
+      try {
+        final docs = await getApplicationDocumentsDirectory();
+        addDir(docs.path);
+        addDir(p.join(docs.path, 'Downloads'));
+      } catch (_) {}
+    } else {
+      final home = Platform.environment['HOME'] ??
+          Platform.environment['USERPROFILE'] ??
+          '';
+      if (home.isNotEmpty) {
+        addDir(p.join(home, 'Movies'));
+        addDir(p.join(home, 'Videos'));
+        addDir(p.join(home, 'Downloads'));
+      }
+      try {
+        final dl = await getDownloadsDirectory();
+        if (dl != null) addDir(dl.path);
+      } catch (_) {}
+    }
+
+    final existing = <String>[];
+    for (final dirPath in candidates) {
+      if (await Directory(dirPath).exists()) {
+        existing.add(dirPath);
+      }
+    }
+    return existing;
   }
 
   /// 仅扫描系统“下载（Download）”目录下的源配置文件（.ysp.json / .json / .js）。
@@ -625,31 +726,15 @@ class DeviceStorageService {
     List<DeviceVideoItem> out,
     Set<String> seenPaths,
   ) async {
-    final dirs = <Directory>[];
-    if (Platform.isIOS) {
-      try {
-        final docs = await getApplicationDocumentsDirectory();
-        dirs.add(docs);
-        dirs.add(Directory(p.join(docs.path, 'Downloads')));
-      } catch (_) {}
-    } else {
-      final home = Platform.environment['HOME'] ??
-          Platform.environment['USERPROFILE'] ??
-          '';
-      if (home.isNotEmpty) {
-        dirs.add(Directory(p.join(home, 'Movies')));
-        dirs.add(Directory(p.join(home, 'Videos')));
-        dirs.add(Directory(p.join(home, 'Downloads')));
-      }
-      try {
-        final dl = await getDownloadsDirectory();
-        if (dl != null) dirs.add(dl);
-      } catch (_) {}
-    }
-
-    for (final dir in dirs) {
-      if (!await dir.exists()) continue;
-      await _walkVideoDir(dir, out, seenPaths, depth: 0);
+    final dirs = await getDefaultScanDirectories();
+    for (final dirPath in dirs) {
+      await _walkVideoDir(
+        Directory(dirPath),
+        out,
+        seenPaths,
+        depth: 0,
+        maxDepth: 4,
+      );
     }
   }
 
@@ -658,28 +743,36 @@ class DeviceStorageService {
     List<DeviceVideoItem> out,
     Set<String> seenPaths, {
     required int depth,
+    int maxDepth = 4,
   }) async {
-    if (depth > 2) return;
+    if (depth > maxDepth) return;
     try {
       await for (final entity in dir.list(followLinks: false)) {
         final base = p.basename(entity.path);
         if (base.startsWith('.')) continue;
         if (entity is Directory) {
-          await _walkVideoDir(entity, out, seenPaths, depth: depth + 1);
+          await _walkVideoDir(
+            entity,
+            out,
+            seenPaths,
+            depth: depth + 1,
+            maxDepth: maxDepth,
+          );
           continue;
         }
         if (entity is! File) continue;
         final ext = p.extension(entity.path).toLowerCase();
         if (!_videoExtensions.contains(ext)) continue;
-        if (!seenPaths.add(entity.path)) continue;
+        if (!seenPaths.add(_canonicalPathKey(entity.path))) continue;
         try {
           final stat = await entity.stat();
+          final folderName = p.basename(dir.path);
           out.add(
             DeviceVideoItem(
               id: _pathHash(entity.path),
               path: entity.path,
               title: p.basename(entity.path),
-              folderName: p.basename(dir.path),
+              folderName: folderName.isNotEmpty ? folderName : dir.path,
               sizeBytes: stat.size,
               durationMs: 0,
               modifiedMs: stat.modified.millisecondsSinceEpoch,

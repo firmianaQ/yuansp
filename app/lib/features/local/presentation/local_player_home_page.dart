@@ -19,6 +19,7 @@ import '../../../core/storage/device_storage_service.dart';
 import '../../../shared/widgets/media_cache_badge.dart';
 import '../../../shared/widgets/media_cover_image.dart';
 import '../../../shared/widgets/state_views.dart';
+import '../widgets/local_scan_dirs_sheet.dart';
 
 /// 单个远程解析源在首页中的缓存状态（切换标签或切回本地时不丢失数据）。
 class _RemoteSourceFeedState {
@@ -167,6 +168,17 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('选择视频失败：$e')),
+      );
+    }
+  }
+
+  Future<void> _openScanDirsSheet() async {
+    final changed = await showLocalScanDirsSheet(context);
+    if (changed && mounted) {
+      await _scanLocalVideos();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('扫描完成，共发现 ${_videos.length} 个本地视频')),
       );
     }
   }
@@ -451,6 +463,9 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
       case 'add_local_videos':
         _pickManualVideos();
         break;
+      case 'scan_dirs':
+        _openScanDirsSheet();
+        break;
       case 'toggle_view':
         setState(() => _isGridMode = !_isGridMode);
         break;
@@ -648,10 +663,17 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
                           const PopupMenuDivider(),
                           if (isLocalMode) ...[
                             const PopupMenuItem(
+                              value: 'scan_dirs',
+                              child: _MenuEntryRow(
+                                icon: Icons.folder_copy_outlined,
+                                label: '设置扫描目录',
+                              ),
+                            ),
+                            const PopupMenuItem(
                               value: 'add_local_videos',
                               child: _MenuEntryRow(
                                 icon: Icons.video_call_outlined,
-                                label: '添加本地视频',
+                                label: '添加单个视频文件',
                               ),
                             ),
                             PopupMenuItem(
@@ -761,32 +783,67 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
                     ),
                   ),
 
-                // 本地文件夹筛选胶囊条
-                if (folders.length > 2)
-                  SliverToBoxAdapter(
-                    child: SizedBox(
-                      height: 40,
-                      child: ListView.separated(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 4,
-                        ),
-                        scrollDirection: Axis.horizontal,
-                        itemCount: folders.length,
-                        separatorBuilder: (_, _) => const SizedBox(width: 8),
-                        itemBuilder: (ctx, idx) {
-                          final folder = folders[idx];
-                          final selected = folder == activeFolder;
-                          return _SecondaryFilterPill(
-                            label: folder,
-                            selected: selected,
-                            onTap: () =>
-                                setState(() => _selectedFolder = folder),
-                          );
-                        },
+                // 本地文件夹筛选胶囊条 + 快捷「扫描目录」入口
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: 40,
+                    child: ListView(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 4,
                       ),
+                      scrollDirection: Axis.horizontal,
+                      children: [
+                        GestureDetector(
+                          onTap: _openScanDirsSheet,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.mutedSurface,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: colors.cardBorder,
+                                width: 0.75,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.create_new_folder_outlined,
+                                  size: 14,
+                                  color: theme.colorScheme.onSurface,
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  '扫描目录',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: theme.colorScheme.onSurface,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (folders.length > 2)
+                          for (final folder in folders) ...[
+                            const SizedBox(width: 8),
+                            _SecondaryFilterPill(
+                              label: folder,
+                              selected: folder == activeFolder,
+                              onTap: () =>
+                                  setState(() => _selectedFolder = folder),
+                            ),
+                          ],
+                      ],
                     ),
                   ),
+                ),
 
                 if (_loadingLocal && _videos.isEmpty)
                   const SliverFillRemaining(
@@ -801,6 +858,7 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
                     child: _LocalEmptyState(
                       permissionDenied: _permissionDenied,
                       onRequestPermission: _requestPermissionAndScan,
+                      onPickFolder: _openScanDirsSheet,
                       onPickFiles: _pickManualVideos,
                       onGoSources: _openVideoSourcesHub,
                     ),
@@ -1688,12 +1746,14 @@ class _LocalEmptyState extends StatelessWidget {
   const _LocalEmptyState({
     required this.permissionDenied,
     required this.onRequestPermission,
+    required this.onPickFolder,
     required this.onPickFiles,
     required this.onGoSources,
   });
 
   final bool permissionDenied;
   final VoidCallback onRequestPermission;
+  final VoidCallback onPickFolder;
   final VoidCallback onPickFiles;
   final VoidCallback onGoSources;
 
@@ -1757,16 +1817,20 @@ class _LocalEmptyState extends StatelessWidget {
               ],
               SizedBox(
                 width: double.infinity,
-                child: permissionDenied
-                    ? OutlinedButton(
-                        onPressed: onPickFiles,
-                        child: const Text('手动挑选视频文件'),
-                      )
-                    : FilledButton.icon(
-                        onPressed: onPickFiles,
-                        icon: const Icon(Icons.add_rounded, size: 18),
-                        label: const Text('添加本地视频文件'),
-                      ),
+                child: FilledButton.icon(
+                  onPressed: onPickFolder,
+                  icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+                  label: const Text('设置本地视频扫描目录'),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: onPickFiles,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('手动挑选单个视频文件'),
+                ),
               ),
               const SizedBox(height: 8),
               TextButton(
