@@ -2319,64 +2319,70 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                   _restartHideTimer(delay: const Duration(milliseconds: 600));
                 }
               },
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  _focusNode.requestFocus();
-                  if (_locked) {
-                    _toggleControls();
-                    return;
-                  }
-                  if (widget.immersiveOnly || _isMouseLikePointer) {
-                    if (!widget.immersiveOnly && !_controlsVisible) {
-                      setState(() => _controlsVisible = true);
-                    }
-                    _togglePlayPause();
-                  } else {
-                    _toggleControls();
-                  }
-                },
-                onDoubleTap: enableDoubleTap
-                    ? () {
-                        _focusNode.requestFocus();
-                        if (_isMouseLikePointer) {
-                          if (widget.showFullscreenButton ||
-                              widget.onToggleFullscreen != null) {
-                            _toggleFullscreen();
-                          } else {
-                            _togglePlayPause();
-                          }
-                        } else if (widget.immersiveOnly) {
-                          widget.onImmersiveDoubleTap?.call();
-                        } else {
-                          _togglePlayPause();
-                        }
-                      }
-                    : null,
-                onLongPressStart: _onLongPressStart,
-                onLongPressEnd: (_) => _onLongPressEnd(),
-                onLongPressCancel: _onLongPressEnd,
-                onSecondaryTapUp: _isDesktop && !_locked
-                    ? (d) => _showDesktopContextMenu(d.globalPosition)
-                    : null,
-                onVerticalDragStart: widget.immersiveOnly
-                    ? null
-                    : (d) => _onVerticalDragStart(d, boxW),
-                onVerticalDragUpdate: widget.immersiveOnly
-                    ? null
-                    : (d) => _onVerticalDragUpdate(d, boxH),
-                onVerticalDragEnd:
-                    widget.immersiveOnly ? null : _onVerticalDragEnd,
-                onHorizontalDragStart: _onHorizontalDragStart,
-                onHorizontalDragUpdate: (d) => _onHorizontalDragUpdate(d, boxW),
-                onHorizontalDragEnd: _onHorizontalDragEnd,
-                child: Container(
+              child: Container(
                 color: Colors.black,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    // 1. 视频底层画布
-                    _buildVideoCanvas(ctrl),
+                    // 画布手势层：独立承接视频区域手势与右键菜单，避免外层 DoubleTapGestureRecognizer
+                    // 导致顶栏/底栏按钮产生 300ms 双击等待延迟或快点按钮误触全屏。
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        _focusNode.requestFocus();
+                        if (_locked) {
+                          _toggleControls();
+                          return;
+                        }
+                        if (widget.immersiveOnly || _isMouseLikePointer) {
+                          if (!widget.immersiveOnly && !_controlsVisible) {
+                            setState(() => _controlsVisible = true);
+                          }
+                          _togglePlayPause();
+                        } else {
+                          _toggleControls();
+                        }
+                      },
+                      onDoubleTap: enableDoubleTap
+                          ? () {
+                              _focusNode.requestFocus();
+                              if (_isMouseLikePointer) {
+                                if (widget.showFullscreenButton ||
+                                    widget.onToggleFullscreen != null) {
+                                  _toggleFullscreen();
+                                } else {
+                                  _togglePlayPause();
+                                }
+                              } else if (widget.immersiveOnly) {
+                                widget.onImmersiveDoubleTap?.call();
+                              } else {
+                                _togglePlayPause();
+                              }
+                            }
+                          : null,
+                      onLongPressStart: _onLongPressStart,
+                      onLongPressEnd: (_) => _onLongPressEnd(),
+                      onLongPressCancel: _onLongPressEnd,
+                      onSecondaryTapUp: _isDesktop && !_locked
+                          ? (d) => _showDesktopContextMenu(d.globalPosition)
+                          : null,
+                      onVerticalDragStart: widget.immersiveOnly
+                          ? null
+                          : (d) => _onVerticalDragStart(d, boxW),
+                      onVerticalDragUpdate: widget.immersiveOnly
+                          ? null
+                          : (d) => _onVerticalDragUpdate(d, boxH),
+                      onVerticalDragEnd:
+                          widget.immersiveOnly ? null : _onVerticalDragEnd,
+                      onHorizontalDragStart: _onHorizontalDragStart,
+                      onHorizontalDragUpdate: (d) =>
+                          _onHorizontalDragUpdate(d, boxW),
+                      onHorizontalDragEnd: _onHorizontalDragEnd,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          // 1. 视频底层画布
+                          _buildVideoCanvas(ctrl),
 
                     // 2. 模拟亮度调节护眼遮罩
                     if (_simulatedBrightnessMask > 0.01)
@@ -2411,9 +2417,6 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                           ),
                         ),
                       ),
-
-                    // 5. 错误/降级覆盖层
-                    if (ctrl.errorMessage != null) _buildErrorOverlay(ctrl),
 
                     // 6. 离线缓存极速起播微章
                     if (ctrl.usingLocalCache && !widget.immersiveOnly)
@@ -2501,14 +2504,19 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                           ),
                         ),
                       ),
+                        ],
+                      ),
+                    ),
 
-                    // 10. 标准控制层
+                    // 5. 错误/降级覆盖层（独立于画布双击手势层）
+                    if (ctrl.errorMessage != null) _buildErrorOverlay(ctrl),
+
+                    // 10. 标准控制层（独立于画布双击手势层，按钮 0ms 即时响应）
                     if (!widget.immersiveOnly && _controlsVisible)
                       _buildControlsOverlay(ctrl, boxW),
                   ],
                 ),
               ),
-            ),
             ),
           );
         },
