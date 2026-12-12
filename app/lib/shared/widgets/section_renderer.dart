@@ -9,6 +9,7 @@ import 'package:ysp_protocol/ysp_protocol.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/downloads/media_cache_actions.dart';
 import '../../core/navigation/app_routes.dart';
+import '../../features/player/application/windows_series.dart';
 import 'media_card.dart';
 import 'responsive_breakpoints.dart';
 
@@ -20,6 +21,7 @@ void navigateByMediaItem(
   List<MediaItem> siblingItems, {
   PageTarget? moreTarget,
   bool preferShortPlayer = true,
+  bool openWindowsSeriesDetails = false,
 }) {
   if (item.nextTarget != null) {
     context.push(
@@ -28,6 +30,15 @@ void navigateByMediaItem(
         source: source,
         target: item.nextTarget!,
       ),
+    );
+    return;
+  }
+
+  final seriesTarget = openWindowsSeriesDetails ? windowsSeriesTarget(item) : null;
+  if (seriesTarget != null) {
+    context.push(
+      AppRoutePaths.windowsSeries,
+      extra: DetailRouteArgs(source: source, target: seriesTarget, item: item),
     );
     return;
   }
@@ -85,6 +96,7 @@ List<Widget> buildSectionSlivers({
   LayoutHint? overrideLayoutHint,
   Map<String, String> sourceLabels = const {},
   Map<String, SourceManifest> sourceLookup = const {},
+  bool openWindowsSeriesDetails = false,
 }) {
   if (section.items.isEmpty) return const [];
 
@@ -181,6 +193,9 @@ List<Widget> buildSectionSlivers({
                 final itemSource = sourceLookup[item.sourceId] ?? source;
                 return Consumer(
                   builder: (ctx, ref, _) => MediaCard(
+                    key: openWindowsSeriesDetails
+                        ? ValueKey((itemSource.id, item.id))
+                        : null,
                     item: item,
                     layoutHint: hint,
                     sourceLabel: sourceLabels[item.sourceId],
@@ -190,6 +205,7 @@ List<Widget> buildSectionSlivers({
                       item,
                       section.items,
                       moreTarget: section.moreTarget,
+                      openWindowsSeriesDetails: openWindowsSeriesDetails,
                     ),
                     onLongPress: item.nextTarget != null
                         ? null

@@ -19,6 +19,8 @@ import '../../../core/storage/device_storage_service.dart';
 import '../../../shared/widgets/media_cache_badge.dart';
 import '../../../shared/widgets/media_cover_image.dart';
 import '../../../shared/widgets/state_views.dart';
+import '../../../shared/widgets/windows_series_navigation.dart';
+import '../../player/application/windows_series.dart';
 import '../widgets/local_scan_dirs_sheet.dart';
 
 /// 单个远程解析源在首页中的缓存状态（切换标签或切回本地时不丢失数据）。
@@ -50,6 +52,7 @@ class LocalPlayerHomePage extends ConsumerStatefulWidget {
 class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
     with WidgetsBindingObserver {
   final ScrollController _scrollController = ScrollController();
+  final _seriesCardAnchors = <String, GlobalKey>{};
 
   // 本地视频扫描与筛选状态
   bool _loadingLocal = true;
@@ -545,7 +548,11 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
     final remoteFeed =
         activeEntry != null ? _sourceFeeds[activeEntry.manifest.id] : null;
 
-    return Scaffold(
+    final windowsSeries = ref.watch(windowsSeriesProvider);
+    final sourceById = {
+      for (final entry in visibleSources) entry.manifest.id: entry.manifest,
+    };
+    final page = Scaffold(
       body: SafeArea(
         bottom: false,
         child: RefreshIndicator(
@@ -609,7 +616,7 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
                         ),
                       ),
                       const Spacer(),
-                      if (supportsSearch) ...[
+                      if (supportsSearch || windowsSeries) ...[
                         _HeaderIconButton(
                           tooltip: '搜索片源',
                           icon: Icons.search_rounded,
@@ -617,7 +624,7 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
                             context.push(
                               AppRoutePaths.search,
                               extra: SearchRouteArgs(
-                                initialSourceId: activeEntry!.manifest.id,
+                                initialSourceId: activeEntry?.manifest.id,
                               ),
                             );
                           },
@@ -779,6 +786,11 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
                 ),
               ),
 
+              if (windowsSeries)
+                SliverToBoxAdapter(
+                  child: _buildSeriesContinueArea(histories, sourceById),
+                ),
+
               // 主体内容：根据当前选中的来源切换本地或远程源列表
               if (activeEntry == null) ...[
                 // 最近一次本地观看续播轻条
@@ -863,16 +875,7 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
                     ),
                   )
                 else if (displayedVideos.isEmpty)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: _LocalEmptyState(
-                      permissionDenied: _permissionDenied,
-                      onRequestPermission: _requestPermissionAndScan,
-                      onPickFolder: _openScanDirsSheet,
-                      onPickFiles: _pickManualVideos,
-                      onGoSources: _openVideoSourcesHub,
-                    ),
-                  )
+                  _buildLocalEmptySliver(windowsSeries)
                 else if (_isGridMode)
                   SliverLayoutBuilder(
                     builder: (ctx, constraints) {
@@ -1021,11 +1024,19 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
                               return _RemotePosterGridCard(
                                 item: item,
                                 cacheGroup: cacheGroup,
-                                onTap: () => _openRemoteShortFeed(
-                                  activeEntry!.manifest,
-                                  remoteFeed,
-                                  idx,
-                                ),
+                                desktopInteraction: windowsSeries,
+                                onTap: () {
+                                  final source = activeEntry!.manifest;
+                                  final target = windowsSeries ? windowsSeriesTarget(item) : null;
+                                  if (target != null) {
+                                    context.push(
+                                      AppRoutePaths.windowsSeries,
+                                      extra: DetailRouteArgs(source: source, target: target, item: item),
+                                    );
+                                  } else {
+                                    _openRemoteShortFeed(source, remoteFeed, idx);
+                                  }
+                                },
                                 onLongPress: () => showMediaLongPressActionSheet(
                                   context,
                                   ref: ref,
@@ -1064,6 +1075,117 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
             ],
           ),
         ),
+      ),
+    );
+    return windowsSeries
+        ? WindowsSeriesNavigation(
+            autofocus: true,
+            onFind: () => context.push(
+              AppRoutePaths.search,
+              extra: SearchRouteArgs(initialSourceId: activeEntry?.manifest.id),
+            ),
+            child: page,
+          )
+        : page;
+  }
+
+  Widget _buildLocalEmptySliver(bool windowsSeries) {
+    final content = _LocalEmptyState(
+      permissionDenied: _permissionDenied,
+      onRequestPermission: _requestPermissionAndScan,
+      onPickFolder: _openScanDirsSheet,
+      onPickFiles: _pickManualVideos,
+      onGoSources: _openVideoSourcesHub,
+    );
+    // At the minimum Windows height, the Continue Watching row and empty
+    // state should share the main scroll view instead of squeezing the latter.
+    return windowsSeries
+        ? SliverToBoxAdapter(child: content)
+        : SliverFillRemaining(hasScrollBody: false, child: content);
+  }
+
+  Widget _buildSeriesContinueArea(
+    List<WatchHistory> histories,
+    Map<String, SourceManifest> sources,
+  ) {
+    final rows = <({WatchHistory record, MediaItem item, SourceManifest source})>[];
+    final distinctShows = <(String, String)>{};
+    for (final history in histories) {
+      final source = sources[history.sourceId];
+      final item = windowsSeriesHistoryItem(history);
+      if (source == null || item == null || history.episodeId.isEmpty) continue;
+      if (!distinctShows.add((source.id, item.id))) continue;
+      rows.add((record: history, item: item, source: source));
+      if (rows.length == 8) break;
+    }
+    _seriesCardAnchors.removeWhere((id, _) => !rows.any(
+      (row) => '${row.source.id}::${row.item.id}' == id,
+    ));
+    if (rows.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('继续观看', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              for (final row in rows)
+                SizedBox(
+                  key: ValueKey('series-resume-${row.record.id}'),
+                  width: 242,
+                  child: Card(
+                    clipBehavior: Clip.antiAlias,
+                    child: ListTile(
+                      key: _seriesCardAnchors.putIfAbsent(
+                        '${row.source.id}::${row.item.id}', () => GlobalKey(),
+                      ),
+                      leading: MediaCoverImage(
+                        resource: row.item.cover ??
+                            MediaCoverImage.decodeFlexible(row.record.coverUrl),
+                        width: 42,
+                        height: 42,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      title: Text(
+                        row.record.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        '继续看 ${row.record.episodeTitle.isEmpty ? '上次剧集' : row.record.episodeTitle} · ${seriesPositionLabel(row.record.positionMs)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: const Icon(Icons.play_circle_outline),
+                      onTap: () async {
+                        final anchor = _seriesCardAnchors['${row.source.id}::${row.item.id}'];
+                        await context.push(
+                          AppRoutePaths.detail,
+                          extra: DetailRouteArgs(
+                            source: row.source,
+                            target: windowsSeriesTarget(row.item)!,
+                            item: row.item,
+                            initialEpisodeId: row.record.episodeId,
+                            initialRouteIndex: row.record.routeIndex,
+                            initialPositionMs: row.record.positionMs,
+                            windowsSeriesPlayback: true,
+                          ),
+                        );
+                        final card = anchor?.currentContext;
+                        if (mounted && card != null && card.mounted) {
+                          await Scrollable.ensureVisible(card);
+                        }
+                      },
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -1372,22 +1494,21 @@ class _RemotePosterGridCard extends StatelessWidget {
     required this.onTap,
     this.cacheGroup,
     this.onLongPress,
+    this.desktopInteraction = false,
   });
 
   final MediaItem item;
   final VoidCallback onTap;
   final MediaDownloadGroup? cacheGroup;
   final VoidCallback? onLongPress;
+  final bool desktopInteraction;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = context.appColors;
 
-    return GestureDetector(
-      onTap: onTap,
-      onLongPress: onLongPress,
-      child: Column(
+    final content = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
@@ -1458,8 +1579,20 @@ class _RemotePosterGridCard extends StatelessWidget {
             ),
           ],
         ],
-      ),
     );
+    return desktopInteraction
+        ? Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: onTap,
+              onLongPress: onLongPress,
+              child: content,
+            ),
+          )
+        : GestureDetector(
+            onTap: onTap, onLongPress: onLongPress, child: content,
+          );
   }
 }
 

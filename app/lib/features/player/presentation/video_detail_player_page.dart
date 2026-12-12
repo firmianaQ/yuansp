@@ -20,9 +20,21 @@ import '../../../core/settings/app_settings.dart';
 import '../../../core/window/desktop_window_service.dart';
 import '../../../shared/widgets/episode_flow_chips.dart';
 import '../../../shared/widgets/media_cover_image.dart';
+import '../../../shared/widgets/windows_series_navigation.dart';
+import '../application/windows_series.dart';
 import '../widgets/dlna_cast_sheet.dart';
 import '../widgets/player_cover_image.dart';
 import '../widgets/ysp_player_surface.dart';
+
+typedef WindowsSeriesControllerFactory = YspPlayerController Function(
+    AppSettings settings, VoidCallback onEpisodeEnd);
+
+final windowsSeriesControllerFactoryProvider = Provider<WindowsSeriesControllerFactory>(
+  (ref) => (settings, onEpisodeEnd) => YspPlayerController(
+    initialSettings: settings,
+    onEpisodeEndAutoNext: onEpisodeEnd,
+  ),
+);
 
 /// 形态 A：长视频多线路影院详情播放页（支持响应式单/双栏布局、断点续播、多线路选集、批量缓存、追剧收藏与投屏）。
 class VideoDetailPlayerPage extends ConsumerStatefulWidget {
@@ -56,6 +68,14 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
   bool _isDesktopFullscreen = false;
   bool _isTheaterMode = false;
 
+  bool _windowsNeedsEpisodeSelection = false;
+  bool _windowsChangingEpisode = false;
+  bool _windowsStreamOpened = false;
+  bool _windowsReturning = false;
+  int _windowsRetryPositionMs = 0;
+  bool _windowsRetryExact = false;
+  bool get _windowsSeries => widget.args.windowsSeriesPlayback;
+
   String get _videoId =>
       _detail?.id.isNotEmpty == true
           ? _detail!.id
@@ -77,10 +97,12 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
     _windowService.isFullScreen.addListener(_onDesktopFullScreenChanged);
     _syncWindowTitle();
     final settings = ref.read(appSettingsProvider).value ?? const AppSettings();
-    _playerController = YspPlayerController(
-      initialSettings: settings,
-      onEpisodeEndAutoNext: _playNextEpisode,
-    );
+    _playerController = _windowsSeries
+        ? ref.read(windowsSeriesControllerFactoryProvider)(settings, _playNextEpisode)
+        : YspPlayerController(
+            initialSettings: settings,
+            onEpisodeEndAutoNext: _playNextEpisode,
+          );
     _loadInitialData();
     _historySaveTimer = Timer.periodic(
       const Duration(seconds: 5),
@@ -123,14 +145,16 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
     if (_isDesktopFullscreen) return;
     setState(() => _isTheaterMode = !_isTheaterMode);
     _playerController.onToast?.call(
-      _isTheaterMode ? '已进入剧场模式 (W 还原)' : '已退出剧场模式',
+      _isTheaterMode
+          ? (_windowsSeries ? '已进入剧场模式' : '已进入剧场模式 (W 还原)')
+          : '已退出剧场模式',
     );
   }
 
   void _syncWindowTitle() {
     _windowService.setPlayingTitle(
       _videoTitle,
-      episodeTitle: _currentEpisode?.title,
+      episodeTitle: _windowsNeedsEpisodeSelection ? null : _currentEpisode?.title,
     );
   }
 
@@ -148,7 +172,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
 
       VideoDetail detail;
       try {
-        detail = await execService.loadVideoDetail(
+        detail = widget.args.preloadedSeries ?? await execService.loadVideoDetail(
           widget.args.source,
           widget.args.target,
         );
@@ -200,7 +224,12 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
           ],
         );
       }
-      final history = await historyFuture;
+      var history = await historyFuture;
+      if (!mounted) return;
+      if (_windowsSeries && history == null && detail.id.isNotEmpty &&
+          detail.id != _videoId) {
+        history = await _db.getWatchHistory(widget.args.source.id, detail.id);
+      }
 
       if (!mounted) return;
 
@@ -239,7 +268,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
         if (matched >= 0) targetEpIdx = matched;
       }
 
-      final resumeMs = widget.args.initialPositionMs ??
+      var resumeMs = widget.args.initialPositionMs ??
           (history != null &&
                   routes.isNotEmpty &&
                   routes[targetRouteIdx].episodes.isNotEmpty &&
@@ -247,21 +276,45 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
                       history.episodeId
               ? history.positionMs
               : 0);
+      var exactResume = false;
+      var needsEpisodeSelection = false;
+      if (_windowsSeries) {
+        final match = matchWindowsSeriesEpisode(
+          routes, preferredEpId, widget.args.initialRouteIndex ?? history?.routeIndex,
+        );
+        if (match != null) {
+          targetRouteIdx = match.routeIndex;
+          targetEpIdx = match.episodeIndex;
+          final savedPosition = widget.args.initialPositionMs ??
+              (history?.episodeId == preferredEpId ? history?.positionMs : null);
+          resumeMs = savedPosition ?? 0;
+          exactResume = savedPosition != null;
+        } else {
+          final firstPlayable = routes.indexWhere((route) => route.episodes.isNotEmpty);
+          if (firstPlayable >= 0) targetRouteIdx = firstPlayable;
+          targetEpIdx = 0;
+          resumeMs = 0;
+          needsEpisodeSelection = preferredEpId?.isNotEmpty ?? false;
+        }
+      }
 
       setState(() {
         _detail = detail;
         _routes = routes;
         _selectedRouteIndex = targetRouteIdx;
         _selectedEpisodeIndex = targetEpIdx;
+        _windowsNeedsEpisodeSelection = needsEpisodeSelection;
         _loading = false;
       });
       _syncWindowTitle();
 
-      if (routes.isNotEmpty && routes[targetRouteIdx].episodes.isNotEmpty) {
+      if (!needsEpisodeSelection &&
+          routes.isNotEmpty && routes[targetRouteIdx].episodes.isNotEmpty) {
         await _playEpisode(
           routeIndex: targetRouteIdx,
           episodeIndex: targetEpIdx,
           initialPositionMs: resumeMs,
+          exactResume: exactResume,
         );
       }
     } catch (e) {
@@ -312,15 +365,31 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
     required int routeIndex,
     required int episodeIndex,
     int initialPositionMs = 0,
+    bool exactResume = false,
   }) async {
+    if (_windowsSeries && (_windowsChangingEpisode || _windowsReturning)) return;
     if (routeIndex < 0 || routeIndex >= _routes.length) return;
     final eps = _routes[routeIndex].episodes;
     if (episodeIndex < 0 || episodeIndex >= eps.length) return;
 
+    if (_windowsSeries) _windowsChangingEpisode = true;
     await _saveWatchHistory();
+    if (!mounted || _windowsReturning) return;
+    if (_windowsSeries && _windowsStreamOpened) {
+      try {
+        await _playerController.pause();
+      } catch (_) {
+        // Stream replacement still stops the previous backend.
+      }
+      if (!mounted || _windowsReturning) return;
+    }
+    _windowsStreamOpened = false;
+    _windowsRetryPositionMs = initialPositionMs;
+    _windowsRetryExact = exactResume;
 
     final episode = eps[episodeIndex];
     setState(() {
+      _windowsNeedsEpisodeSelection = false;
       _selectedRouteIndex = routeIndex;
       _selectedEpisodeIndex = episodeIndex;
       _resolvingStream = true;
@@ -375,13 +444,14 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
         }
       }
 
-      if (!mounted) return;
-      setState(() => _resolvingStream = false);
+      if (!mounted || _windowsReturning) return;
+      if (!_windowsSeries) setState(() => _resolvingStream = false);
 
       await _playerController.openStream(
         stream,
         danmaku: danmaku,
         initialPositionMs: initialPositionMs,
+        exactInitialPosition: exactResume,
         sourceId: widget.args.source.id,
         videoId: _videoId,
         episodeId: episode.id,
@@ -390,6 +460,9 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
         proxyServer: proxy,
         downloadService: downloader,
       );
+      if (_windowsSeries && mounted && !_windowsReturning) {
+        _windowsStreamOpened = _playerController.errorMessage == null;
+      }
       await _saveWatchHistory();
     } catch (e) {
       if (!mounted) return;
@@ -401,11 +474,36 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
           ),
         ),
       );
+    } finally {
+      if (_windowsSeries) {
+        _windowsChangingEpisode = false;
+        if (mounted && _resolvingStream) {
+          setState(() => _resolvingStream = false);
+        }
+      }
     }
+  }
+
+  Future<void> _returnFromWindowsSeries() async {
+    if (_isDesktopFullscreen) {
+      _exitDesktopFullscreen();
+      return;
+    }
+    if (_windowsReturning) return;
+    _windowsReturning = true;
+    await _saveWatchHistory();
+    if (mounted) Navigator.of(context).pop();
   }
 
   Future<void> _saveWatchHistory() async {
     final ep = _currentEpisode;
+    if (_windowsSeries &&
+        (!_windowsStreamOpened || ep == null ||
+            _playerController.hasPendingStartPosition ||
+            _playerController.duration <= Duration.zero ||
+            _playerController.errorMessage != null)) {
+      return;
+    }
     final cover = _detail?.cover ?? widget.args.item?.cover;
     final itemPayload = widget.args.item ??
         MediaItem(
@@ -494,7 +592,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
           return EpisodeChipData(
             episodeId: ep.id,
             title: ep.title,
-            isPlaying: realIdx == _selectedEpisodeIndex,
+            isPlaying: !_windowsNeedsEpisodeSelection && realIdx == _selectedEpisodeIndex,
             isCompleted: task?.status == DownloadStatus.completed,
             isDownloading: task?.status == DownloadStatus.downloading ||
                 task?.status == DownloadStatus.queued,
@@ -506,8 +604,57 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
     ];
   }
 
+  Future<void> _openWindowsEpisodeDialog() async {
+    final routeIndex = _selectedRouteIndex;
+    final episodes = _routes[routeIndex].episodes;
+    final selected = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('选集 · 全部剧集'),
+        content: SizedBox(
+          width: 460,
+          height: 350,
+          child: episodes.isEmpty
+              ? const Center(child: Text('本线路没有剧集'))
+              : SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < episodes.length; i++)
+                        ListTile(
+                          autofocus: i == _selectedEpisodeIndex,
+                          selected: i == _selectedEpisodeIndex,
+                          leading: Icon(i == _selectedEpisodeIndex
+                              ? Icons.play_circle
+                              : Icons.play_circle_outline),
+                          title: Text(episodes[i].title),
+                          trailing: i == _selectedEpisodeIndex
+                              ? const Text('当前集')
+                              : null,
+                          onTap: () => Navigator.of(dialogContext).pop(i),
+                        ),
+                    ],
+                  ),
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && selected != null && selected != _selectedEpisodeIndex) {
+      await _playEpisode(routeIndex: routeIndex, episodeIndex: selected);
+    }
+  }
+
   void _openAllEpisodesModal() {
     if (_routes.isEmpty) return;
+    if (_windowsSeries) {
+      unawaited(_openWindowsEpisodeDialog());
+      return;
+    }
     final eps = _routes[_selectedRouteIndex].episodes;
     showModalBottomSheet<void>(
       context: context,
@@ -650,22 +797,47 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
     final isWide = MediaQuery.sizeOf(context).width >= 840;
     final useWideTree = isWide || _isDesktopFullscreen;
 
-    return PopScope(
-      canPop: !_isDesktopFullscreen,
+    final page = PopScope(
+      canPop: !_isDesktopFullscreen && !_windowsSeries,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _isDesktopFullscreen) {
+        if (didPop) return;
+        if (_isDesktopFullscreen) {
           _exitDesktopFullscreen();
+        } else if (_windowsSeries) {
+          _returnFromWindowsSeries();
         }
       },
       child: Scaffold(
+        appBar: _windowsNeedsEpisodeSelection
+            ? AppBar(
+                title: Text(_videoTitle),
+                leading: BackButton(onPressed: _returnFromWindowsSeries),
+              )
+            : null,
         backgroundColor: _isDesktopFullscreen
             ? Colors.black
             : (isWide ? theme.colorScheme.surface : null),
-        body: useWideTree
-            ? _buildWideCinemaLayout(theme)
-            : _buildMobilePortraitLayout(theme),
+        body: _windowsNeedsEpisodeSelection
+            ? ListView(
+                padding: const EdgeInsets.all(24),
+                children: [
+                  const Text('上次观看的剧集已不可用，请手动选择。原进度未改动。'),
+                  const SizedBox(height: 16),
+                  _buildRoutesAndEpisodesSection(theme, isCompactDrawer: false),
+                ],
+              )
+            : useWideTree
+                ? _buildWideCinemaLayout(theme)
+                : _buildMobilePortraitLayout(theme),
       ),
     );
+    return _windowsSeries
+        ? WindowsSeriesNavigation(
+            autofocus: _windowsNeedsEpisodeSelection,
+            onBack: _returnFromWindowsSeries,
+            child: page,
+          )
+        : page;
   }
 
   Widget _buildPlayerBox({required bool showBackButton}) {
@@ -677,6 +849,8 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
           subtitle: _currentEpisode?.title,
           isFullscreen: _isDesktopFullscreen,
           showBackButton: showBackButton,
+          onBack: _windowsSeries ? _returnFromWindowsSeries : null,
+          windowsSeriesPlayback: _windowsSeries,
           onToggleFullscreen:
               _windowService.isSupported ? _toggleDesktopFullscreen : null,
           onExitFullscreen:
@@ -690,6 +864,8 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
           onRequestRetry: () => _playEpisode(
             routeIndex: _selectedRouteIndex,
             episodeIndex: _selectedEpisodeIndex,
+            initialPositionMs: _windowsSeries ? _windowsRetryPositionMs : 0,
+            exactResume: _windowsSeries && _windowsRetryExact,
           ),
         ),
         if (_resolvingStream)
@@ -1132,6 +1308,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
 
   Widget _buildActionBar(ThemeData theme) {
     final originUrl = _detail?.originUrl;
+    if (_windowsSeries) ref.watch(appSettingsProvider);
     return StreamBuilder<bool>(
       stream: _db.watchIsFavorite(widget.args.source.id, _videoId),
       initialData: false,
@@ -1141,6 +1318,36 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
           spacing: 8,
           runSpacing: 8,
           children: [
+            if (_windowsSeries) ...[
+              FilledButton.tonalIcon(
+                onPressed: _routes.isEmpty ? null : _openAllEpisodesModal,
+                icon: const Icon(Icons.list_rounded),
+                label: const Text('选集'),
+              ),
+              if (_hasNextEpisode)
+                FilledButton.tonalIcon(
+                  onPressed: _windowsChangingEpisode ? null : _playNextEpisode,
+                  icon: const Icon(Icons.skip_next_rounded),
+                  label: const Text('下一集'),
+                ),
+              ListenableBuilder(
+                listenable: _playerController,
+                builder: (context, _) => FilterChip(
+                  label: const Text('自动播放下一集'),
+                  selected: _playerController.autoPlayNext,
+                  onSelected: (value) {
+                    _playerController.setAutoPlayNext(value);
+                    unawaited(ref.read(appSettingsProvider.notifier)
+                        .updateSettings((settings) => settings.copyWith(autoPlayNext: value)));
+                  },
+                ),
+              ),
+              if (!(ref.read(appSettingsProvider).value?.windowsSeriesLegacyKeys ?? false))
+                const Tooltip(
+                  message: '画布：空格/Enter 播放或暂停；方向键跳转十秒/调音量；M 静音；F 全屏；Esc 退出全屏。Alt+← 返回。',
+                  child: Icon(Icons.keyboard_outlined),
+                ),
+            ],
             FilledButton.tonalIcon(
               onPressed: _toggleFavorite,
               icon: Icon(
@@ -1268,7 +1475,14 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
                   onSelected: (_) {
                     final targetEp = _selectedEpisodeIndex
                         .clamp(0, (r.episodes.length - 1).clamp(0, 9999));
-                    _playEpisode(routeIndex: idx, episodeIndex: targetEp);
+                    if (_windowsNeedsEpisodeSelection) {
+                      setState(() {
+                        _selectedRouteIndex = idx;
+                        _selectedEpisodeIndex = 0;
+                      });
+                    } else {
+                      _playEpisode(routeIndex: idx, episodeIndex: targetEp);
+                    }
                   },
                 );
               },
@@ -1279,7 +1493,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
         Row(
           children: [
             Text(
-              '选集播放（${eps.length}集）',
+              _windowsSeries ? '选集 · 全部剧集（${eps.length}集）' : '选集播放（${eps.length}集）',
               style: theme.textTheme.titleSmall?.copyWith(
                 fontWeight: FontWeight.w700,
               ),

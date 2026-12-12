@@ -94,6 +94,7 @@ class YspPlayerController extends ChangeNotifier {
   String? _errorMessage;
 
   Duration? _pendingSeek;
+  bool _pendingSeekIsExact = false;
   bool _pendingSkipIntro = false;
   bool _outroTriggeredForCurrent = false;
   bool _completionNotified = false;
@@ -115,6 +116,9 @@ class YspPlayerController extends ChangeNotifier {
 
   /// 视频总时长。
   Duration get duration => _duration;
+
+  /// Avoid replacing a valid resume position before the backend applies it.
+  bool get hasPendingStartPosition => _pendingSeek != null;
 
   /// 已缓冲位置。
   Duration get buffer => _buffer;
@@ -314,9 +318,11 @@ class YspPlayerController extends ChangeNotifier {
 
     if (_pendingSeek != null) {
       final target = _pendingSeek!;
+      final exact = _pendingSeekIsExact;
       _pendingSeek = null;
+      _pendingSeekIsExact = false;
       _pendingSkipIntro = false;
-      if (target < _duration - const Duration(seconds: 2)) {
+      if (exact || target < _duration - const Duration(seconds: 2)) {
         seek(target);
       }
       return;
@@ -373,6 +379,7 @@ class YspPlayerController extends ChangeNotifier {
     PlayableStream stream, {
     List<DanmakuItem> danmaku = const [],
     int initialPositionMs = 0,
+    bool exactInitialPosition = false,
     String? sourceId,
     String? videoId,
     String? episodeId,
@@ -397,12 +404,13 @@ class YspPlayerController extends ChangeNotifier {
     _duration = Duration.zero;
     _buffer = Duration.zero;
 
-    if (initialPositionMs > 2000) {
+    _pendingSeekIsExact = exactInitialPosition;
+    if (initialPositionMs > 2000 || (exactInitialPosition && initialPositionMs > 0)) {
       _pendingSeek = Duration(milliseconds: initialPositionMs);
       _pendingSkipIntro = false;
     } else {
       _pendingSeek = null;
-      _pendingSkipIntro = _skipIntroSec > 0;
+      _pendingSkipIntro = !exactInitialPosition && _skipIntroSec > 0;
     }
 
     final targetStream = activeStream ?? stream;
@@ -528,6 +536,7 @@ class YspPlayerController extends ChangeNotifier {
     _selectedStreamIndex = index;
     _errorMessage = null;
     _pendingSeek = currentPos;
+    _pendingSeekIsExact = false;
     _pendingSkipIntro = false;
     _usingLocalCache = false;
     _safeNotify();
@@ -1004,6 +1013,9 @@ class YspPlayerController extends ChangeNotifier {
     _safeNotify();
   }
 
+  @visibleForTesting
+  void debugCompletePlayback() => _handleMediaCompleted();
+
   void _safeNotify() {
     if (!_disposed) {
       notifyListeners();
@@ -1057,6 +1069,7 @@ class YspPlayerSurface extends ConsumerStatefulWidget {
     this.onToggleTheaterMode,
     this.onToggleAlwaysOnTop,
     this.wheelControlsFeed = false,
+    this.windowsSeriesPlayback = false,
     this.onOpenEpisodeDrawer,
     this.onRequestRetry,
   });
@@ -1121,6 +1134,9 @@ class YspPlayerSurface extends ConsumerStatefulWidget {
   /// 滚轮是否用于防抖切换短视频流（false 时滚轮调节播放器音量）。
   final bool wheelControlsFeed;
 
+  /// Windows long-series keys are scoped to the canvas rather than global.
+  final bool windowsSeriesPlayback;
+
   /// 全屏时可选呼出选集列表回调。
   final VoidCallback? onOpenEpisodeDrawer;
 
@@ -1133,6 +1149,14 @@ class YspPlayerSurface extends ConsumerStatefulWidget {
 
 class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
   final FocusNode _focusNode = FocusNode(debugLabel: 'YspPlayerFocus');
+  AppLifecycleListener? _seriesKeyLifecycle;
+
+  bool get _legacySeriesKeys =>
+      ref.read(appSettingsProvider).value?.windowsSeriesLegacyKeys ?? false;
+  bool get _showLegacyKeyLabels => !widget.windowsSeriesPlayback || _legacySeriesKeys;
+  bool get _seriesControlFocused => widget.windowsSeriesPlayback &&
+      _focusNode.hasFocus && !_focusNode.hasPrimaryFocus;
+
 
   bool _controlsVisible = true;
   bool _locked = false;
@@ -1198,9 +1222,12 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
     super.initState();
     widget.controller.addListener(_onControllerUpdated);
     widget.controller.onToast = _showToast;
-    HardwareKeyboard.instance.addHandler(_onHardwareKeyEvent);
+    if (widget.windowsSeriesPlayback) {
+      _seriesKeyLifecycle = AppLifecycleListener(onInactive: _cancelSeriesKeyHold);
+    }
+    HardwareKeyboard.instance.addHandler(_onGlobalPlayerKey);
     _restartHideTimer();
-    if (_isDesktop || widget.isFullscreen) {
+    if (_isDesktop || widget.isFullscreen || widget.windowsSeriesPlayback) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !_isEditableTextFocused()) {
           _focusNode.requestFocus();
@@ -1239,7 +1266,8 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
 
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onHardwareKeyEvent);
+    HardwareKeyboard.instance.removeHandler(_onGlobalPlayerKey);
+    _seriesKeyLifecycle?.dispose();
     _rightKeyHoldTimer?.cancel();
     if (_isLongPressSpeeding) {
       _isLongPressSpeeding = false;
@@ -1317,12 +1345,16 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
 
   void _restartHideTimer({Duration delay = const Duration(milliseconds: 3500)}) {
     _hideTimer?.cancel();
-    if (!_controlsVisible || _isHoveringControls || _isDraggingSlider) return;
+    if (!_controlsVisible || _isHoveringControls || _isDraggingSlider ||
+        _seriesControlFocused ||
+        (widget.windowsSeriesPlayback && !widget.isFullscreen)) {
+      return;
+    }
     _hideTimer = Timer(delay, () {
       if (mounted &&
           widget.controller.playing &&
           !_isDraggingSlider &&
-          !_isHoveringControls) {
+          !_isHoveringControls && !_seriesControlFocused) {
         setState(() {
           _controlsVisible = false;
           _controlHoverCount = 0;
@@ -1650,6 +1682,84 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
     _adjustVolumeByDelta(dy < 0 ? 5.0 : -5.0);
   }
 
+  bool _onGlobalPlayerKey(KeyEvent event) =>
+      !widget.windowsSeriesPlayback && _onHardwareKeyEvent(event);
+
+  void _cancelSeriesKeyHold() {
+    if (!_rightKeyPressed) return;
+    _rightKeyHoldTimer?.cancel();
+    _rightKeyHoldTimer = null;
+    _rightKeyPressed = false;
+    _rightKeyTriggeredLongPress = false;
+    if (mounted) _stopTempSpeedup();
+  }
+
+  KeyEventResult _onWindowsSeriesKey(FocusNode node, KeyEvent event) {
+    const ignored = KeyEventResult.ignored;
+    const handled = KeyEventResult.handled;
+    if (!mounted || !_isCurrentRouteActive() || _isEditableTextFocused()) {
+      return ignored;
+    }
+    if (event.synthesized) {
+      _cancelSeriesKeyHold();
+      return ignored;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    final key = event.logicalKey;
+    final plain = !keyboard.isAltPressed && !keyboard.isControlPressed &&
+        !keyboard.isMetaPressed && !keyboard.isShiftPressed;
+    if (plain && key == LogicalKeyboardKey.escape && event is KeyDownEvent &&
+        widget.isFullscreen) {
+      _exitFullscreen();
+      return handled;
+    }
+    if (!node.hasPrimaryFocus || _locked || key == LogicalKeyboardKey.escape) {
+      _cancelSeriesKeyHold();
+      return ignored;
+    }
+    if (_legacySeriesKeys) {
+      return _onHardwareKeyEvent(event) ? handled : ignored;
+    }
+    if (key == LogicalKeyboardKey.tab && !_controlsVisible &&
+        event is KeyDownEvent) {
+      setState(() => _controlsVisible = true);
+      _restartHideTimer();
+      return handled;
+    }
+    if (!plain || event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return ignored;
+    }
+    if (!_controlsVisible) {
+      setState(() => _controlsVisible = true);
+      _restartHideTimer();
+    }
+    if (key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowRight) {
+      _seekRelativeSeconds(key == LogicalKeyboardKey.arrowRight ? 10 : -10);
+      return handled;
+    }
+    if (key == LogicalKeyboardKey.arrowUp ||
+        key == LogicalKeyboardKey.arrowDown) {
+      _adjustVolumeByDelta(key == LogicalKeyboardKey.arrowUp ? 5 : -5);
+      return handled;
+    }
+    if (event is! KeyDownEvent) return ignored;
+    if (key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      _togglePlayPause();
+      return handled;
+    }
+    if (key == LogicalKeyboardKey.keyM) {
+      _toggleMuteWithFeedback();
+      return handled;
+    }
+    if (key == LogicalKeyboardKey.keyF) {
+      _toggleFullscreen();
+      return handled;
+    }
+    return ignored;
+  }
+
   bool _onHardwareKeyEvent(KeyEvent event) {
     if (!mounted || !_isCurrentRouteActive()) return false;
     final key = event.logicalKey;
@@ -1718,7 +1828,9 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
         _rightKeyTriggeredLongPress = false;
         _rightKeyHoldTimer?.cancel();
         _rightKeyHoldTimer = Timer(const Duration(milliseconds: 300), () {
-          if (mounted && _rightKeyPressed && !_locked) {
+          if (mounted && _rightKeyPressed && !_locked &&
+              (!widget.windowsSeriesPlayback ||
+                  (_focusNode.hasPrimaryFocus && _isCurrentRouteActive()))) {
             _rightKeyTriggeredLongPress = true;
             _startTempSpeedup();
           }
@@ -1906,6 +2018,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
               showBackButton: true,
               showFullscreenButton: true,
               onNextEpisode: widget.onNextEpisode,
+              windowsSeriesPlayback: widget.windowsSeriesPlayback,
               hasNextEpisode: widget.hasNextEpisode,
               onOpenEpisodeDrawer: widget.onOpenEpisodeDrawer,
               onRequestRetry: widget.onRequestRetry,
@@ -2046,7 +2159,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                   size: 18,
                 ),
                 const SizedBox(width: 10),
-                Text(widget.isTheaterMode ? '退出剧场模式 (W)' : '剧场模式 (W)'),
+                Text('${widget.isTheaterMode ? '退出剧场模式' : '剧场模式'}${_showLegacyKeyLabels ? ' (W)' : ''}'),
               ],
             ),
           ),
@@ -2060,7 +2173,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                   size: 18,
                 ),
                 const SizedBox(width: 10),
-                Text(isPinned ? '取消窗口置顶 (T)' : '窗口置顶 (T)'),
+                Text('${isPinned ? '取消窗口置顶' : '窗口置顶'}${_showLegacyKeyLabels ? ' (T)' : ''}'),
               ],
             ),
           ),
@@ -2076,7 +2189,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                 size: 18,
               ),
               const SizedBox(width: 10),
-              Text(ctrl.danmakuEnabled ? '关闭弹幕 (D)' : '开启弹幕 (D)'),
+              Text('${ctrl.danmakuEnabled ? '关闭弹幕' : '开启弹幕'}${_showLegacyKeyLabels ? ' (D)' : ''}'),
             ],
           ),
         ),
@@ -2246,6 +2359,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
   @override
   Widget build(BuildContext context) {
     final ctrl = widget.controller;
+    if (widget.windowsSeriesPlayback) ref.watch(appSettingsProvider);
     final enableDoubleTap = !_locked &&
         (_isDesktop ||
             !widget.immersiveOnly ||
@@ -2253,7 +2367,13 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
 
     return Focus(
       focusNode: _focusNode,
-      autofocus: _isDesktop || widget.isFullscreen,
+      autofocus: _isDesktop || widget.isFullscreen || widget.windowsSeriesPlayback,
+      onKeyEvent: widget.windowsSeriesPlayback ? _onWindowsSeriesKey : null,
+      onFocusChange: widget.windowsSeriesPlayback
+          ? (focused) {
+              if (!focused) _cancelSeriesKeyHold();
+            }
+          : null,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final boxW = constraints.maxWidth.isFinite
@@ -2267,7 +2387,9 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
             behavior: HitTestBehavior.translucent,
             onPointerDown: (event) {
               _lastPointerKind = event.kind;
-              _focusNode.requestFocus();
+              // In series mode the canvas gesture acquires focus itself.
+              // Do not steal focus when the click landed on a slider or button.
+              if (!widget.windowsSeriesPlayback) _focusNode.requestFocus();
               if (event.kind == PointerDeviceKind.mouse) {
                 if ((event.buttons & kBackMouseButton) != 0) {
                   _handleBackAction();
@@ -2903,7 +3025,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                     !widget.isFullscreen)
                   IconButton(
                     key: const Key('desktop_theater_button'),
-                    tooltip: widget.isTheaterMode ? '退出剧场模式 (W)' : '剧场模式 (W)',
+                    tooltip: '${widget.isTheaterMode ? '退出剧场模式' : '剧场模式'}${_showLegacyKeyLabels ? ' (W)' : ''}',
                     color: widget.isTheaterMode
                         ? Colors.lightBlueAccent
                         : Colors.white,
@@ -2925,7 +3047,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                         ref.watch(desktopWindowServiceProvider).isAlwaysOnTop,
                     builder: (context, isPinned, _) => IconButton(
                       key: const Key('desktop_pin_button'),
-                      tooltip: isPinned ? '取消窗口置顶 (T)' : '窗口置顶 (T)',
+                      tooltip: '${isPinned ? '取消窗口置顶' : '窗口置顶'}${_showLegacyKeyLabels ? ' (T)' : ''}',
                       color: isPinned ? Colors.amberAccent : Colors.white,
                       onPressed: () {
                         _triggerToggleAlwaysOnTop();
@@ -3066,12 +3188,20 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                       ),
                     ),
                     if (widget.hasNextEpisode && widget.onNextEpisode != null)
-                      IconButton(
-                        tooltip: '下一集',
-                        color: Colors.white,
-                        onPressed: widget.onNextEpisode,
-                        icon: const Icon(Icons.skip_next_rounded),
-                      ),
+                      if (widget.windowsSeriesPlayback && boxW >= 630)
+                        TextButton.icon(
+                          style: TextButton.styleFrom(foregroundColor: Colors.white),
+                          onPressed: widget.onNextEpisode,
+                          icon: const Icon(Icons.skip_next_rounded),
+                          label: const Text('下一集'),
+                        )
+                      else
+                        IconButton(
+                          tooltip: '下一集',
+                          color: Colors.white,
+                          onPressed: widget.onNextEpisode,
+                          icon: const Icon(Icons.skip_next_rounded),
+                        ),
                     Text(
                       '${_formatDuration(Duration(milliseconds: currentMs.round()))} / ${_formatDuration(ctrl.duration)}',
                       style: const TextStyle(
@@ -3154,7 +3284,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                           style: const TextStyle(fontSize: 12),
                         ),
                       ),
-                    if (widget.isFullscreen &&
+                    if ((widget.isFullscreen || widget.windowsSeriesPlayback) &&
                         widget.onOpenEpisodeDrawer != null)
                       TextButton(
                         style: TextButton.styleFrom(

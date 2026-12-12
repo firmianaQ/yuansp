@@ -13,6 +13,7 @@ import '../../../core/backup/backup_restore_service.dart';
 import '../../../core/navigation/app_routes.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/settings/app_settings.dart';
+import '../../player/application/windows_series.dart';
 
 /// 二级极简「设置」页：支持亮暗外观主题实时切换、播放偏好、直链播放、诊断日志及本地备份恢复。
 class MinePage extends ConsumerStatefulWidget {
@@ -347,6 +348,17 @@ class _MinePageState extends ConsumerState<MinePage> {
                   (s) => s.copyWith(autoPlayNext: v),
                 ),
               ),
+              if (ref.watch(windowsSeriesProvider)) ...[
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                SwitchListTile.adaptive(
+                  title: const Text('Windows 长剧：使用旧版快捷键'),
+                  subtitle: const Text('保留五秒跳转和旧版按键；默认使用十秒跳转'),
+                  value: settings.windowsSeriesLegacyKeys,
+                  onChanged: (v) => _update(
+                    (s) => s.copyWith(windowsSeriesLegacyKeys: v),
+                  ),
+                ),
+              ],
               const Divider(height: 1, indent: 16, endIndent: 16),
               SwitchListTile.adaptive(
                 title: const Text(
