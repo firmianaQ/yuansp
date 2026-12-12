@@ -1,22 +1,138 @@
-# 持续集成工作流：校验协议包、代理网关、执行引擎、源仓库索引、Web 前端与 Flutter 主应用
-name: CI
+name: CI & Build
 
 on:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: '构建模式（release / debug）'
+        required: false
+        default: 'release'
+        type: choice
+        options:
+          - release
+          - debug
+      run_ci:
+        description: '执行检查与单测（发版时始终执行）'
+        required: false
+        default: true
+        type: boolean
+      build_windows:
+        description: '构建 Windows x64 压缩包'
+        required: false
+        default: true
+        type: boolean
+      build_ios:
+        description: '构建 iOS 未签名 IPA'
+        required: false
+        default: true
+        type: boolean
+      build_android:
+        description: '构建 Android APK'
+        required: false
+        default: false
+        type: boolean
+      build_macos:
+        description: '构建 macOS 应用包'
+        required: false
+        default: false
+        type: boolean
+      publish_release:
+        description: '执行 CI，构建四端 release 包并发布 GitHub Release'
+        required: false
+        default: false
+        type: boolean
+      tag_name:
+        description: '发版 Git 标签名（仅勾选发布 Release 时生效，如 v3.1.0）'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  MODE: ${{ inputs.publish_release && 'release' || inputs.build_mode || 'release' }}
+
+# 新提交可替换同一 PR 的检查，手动任务与发版独立运行。
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # 校验纯 Dart 核心包（协议、代理、引擎）
+  plan:
+    name: 选择构建平台
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      targets: ${{ steps.select.outputs.targets }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: 判断应用或依赖是否变更
+        if: github.event_name == 'push'
+        id: changes
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # 一次推送可能包含多个提交。旧提交不可用时保守地执行构建。
+          if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            git fetch --depth=1 origin "$BEFORE" || echo '无法获取旧提交，将执行构建'
+          fi
+          if git diff --quiet "$BEFORE" HEAD -- app/ packages/ .github/workflows/ci.yml; then
+            echo 'unchanged=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 校验发版标签
+        if: inputs.publish_release
+        env:
+          TAG: ${{ inputs.tag_name }}
+        run: |
+          if [[ -z "$TAG" || "$TAG" == -* ]] || ! git check-ref-format "refs/tags/$TAG"; then
+            echo '::error::发布时请填写有效的 Git 标签名，如 v3.1.0'
+            exit 1
+          fi
+          # 附注标签以解引用后的提交为准。
+          set -o pipefail
+          commit=$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}" | tail -n 1 | cut -f1)
+          if [[ -n "$commit" && "$commit" != "$GITHUB_SHA" ]]; then
+            echo '::error::该标签已指向其他提交，请选择对应的提交或使用新标签'
+            exit 1
+          fi
+
+      - name: 生成构建矩阵
+        id: select
+        shell: python
+        env:
+          INPUTS: ${{ toJSON(inputs) }}
+          UNCHANGED: ${{ steps.changes.outputs.unchanged }}
+        run: |
+          import json, os
+          runners = {'windows': 'windows-latest', 'ios': 'macos-latest',
+                     'android': 'ubuntu-latest', 'macos': 'macos-latest'}
+          if os.environ['GITHUB_EVENT_NAME'] == 'push':
+              platforms = [] if os.environ['UNCHANGED'] else ['windows', 'ios']
+          else:
+              options = json.loads(os.environ['INPUTS'])
+              platforms = [p for p in runners if options['publish_release'] or options['build_' + p]]
+          targets = [{'platform': p, 'runner': runners[p]} for p in platforms]
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              print('targets=' + json.dumps(targets), file=output)
+
   dart-packages:
     name: 校验 Dart 核心包
+    if: &run-checks github.event_name != 'workflow_dispatch' || inputs.run_ci || inputs.publish_release
     runs-on: ubuntu-latest
     steps:
       - name: 检出代码
         uses: actions/checkout@v7
 
-      - name: 安装 Dart 与 Flutter 环境
+      - &setup-flutter
+        name: 配置 Flutter
         id: flutter
         uses: subosito/flutter-action@v2
         with:
@@ -55,16 +171,17 @@ jobs:
           dart analyze
           dart test
 
-      - name: 保存 Dart 核心包依赖缓存
+      - &save-pub
+        name: 保存 Pub 依赖缓存
         if: always() && !cancelled() && steps.pub-cache.outcome == 'success' && steps.pub-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ${{ steps.flutter.outputs.PUB-CACHE-PATH }}
           key: ${{ steps.pub-cache.outputs.cache-primary-key }}
 
-  # 校验源仓库 Schema 与哈希索引一致性
   sources-registry:
     name: 校验源仓库与示例源
+    if: *run-checks
     runs-on: ubuntu-latest
     steps:
       - name: 检出代码
@@ -79,9 +196,9 @@ jobs:
         working-directory: sources
         run: node tools/build_registry.mjs --check
 
-  # 构建静态 Web 前端
   web-build:
     name: 构建 Web 源工坊前端
+    if: *run-checks
     runs-on: ubuntu-latest
     steps:
       - name: 检出代码
@@ -100,7 +217,6 @@ jobs:
           npm ci || npm install
           npm run build
 
-  # 分析并测试 Flutter 主应用
   flutter-app:
     name: 校验 Flutter 主应用
     needs: [ dart-packages, sources-registry ]
@@ -109,13 +225,7 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v7
 
-      - name: 安装 Flutter 环境
-        id: flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-          pub-cache: false
+      - *setup-flutter
 
       - name: 恢复 Flutter 主应用依赖缓存
         id: pub-cache
@@ -139,9 +249,215 @@ jobs:
           flutter analyze
           flutter test
 
-      - name: 保存 Flutter 主应用依赖缓存
-        if: always() && !cancelled() && steps.pub-cache.outcome == 'success' && steps.pub-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+      - *save-pub
+
+  build:
+    name: 构建 ${{ matrix.platform }}
+    needs: [plan, flutter-app, web-build]
+    # 只有手动打包且明确关闭检查时才允许跳过 CI。
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.targets != '[]' &&
+      ((needs.flutter-app.result == 'success' && needs.web-build.result == 'success') ||
+       (github.event_name == 'workflow_dispatch' && !inputs.run_ci && !inputs.publish_release &&
+        needs.flutter-app.result == 'skipped' && needs.web-build.result == 'skipped'))
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.targets) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    concurrency:
+      group: build-${{ matrix.platform }}-${{ github.event_name == 'push' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'push' }}
+    env:
+      PUB_PREFIX: ${{ matrix.platform == 'android' && 'linux-pub-app' || format('{0}-pub', matrix.platform) }}
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+
+      # 新版 windows-latest 镜像中的 Git for Windows 不再内置 unzip，
+      # 缓存未命中时会导致 subosito/flutter-action@v2 解压失败。
+      - name: 补齐 Windows 解压命令（兼容 flutter-action）
+        if: matrix.platform == 'windows'
+        shell: bash
+        run: |
+          if ! command -v unzip >/dev/null 2>&1; then
+            shim_dir="$RUNNER_TEMP/unzip-shim"
+            mkdir -p "$shim_dir"
+            cat <<'EOF' > "$shim_dir/unzip"
+          #!/usr/bin/env bash
+          set -eu
+          dest="."
+          archive=""
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -d) dest="$2"; shift 2 ;;
+              -*) shift ;;
+              *) archive="$1"; shift ;;
+            esac
+          done
+          mkdir -p "$dest"
+          "$(cygpath --sysdir)/tar.exe" -xf "$(cygpath -w "$archive")" -C "$(cygpath -w "$dest")"
+          EOF
+            chmod +x "$shim_dir/unzip"
+            echo "$(cygpath -w "$shim_dir")" >> "$GITHUB_PATH"
+          fi
+
+      - name: 配置 JDK 21 与 Gradle 缓存
+        if: matrix.platform == 'android'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            app/android/**/*.gradle*
+            app/android/**/gradle-wrapper.properties
+
+      - *setup-flutter
+
+      - name: 恢复 Pub 依赖缓存
+        id: pub-cache
+        uses: actions/cache/restore@v6
         with:
           path: ${{ steps.flutter.outputs.PUB-CACHE-PATH }}
-          key: ${{ steps.pub-cache.outputs.cache-primary-key }}
+          key: ${{ env.PUB_PREFIX }}-${{ steps.flutter.outputs.VERSION }}-${{ hashFiles('app/pubspec.yaml', 'app/pubspec.lock', 'packages/*/pubspec.yaml') }}
+          restore-keys: |
+            ${{ env.PUB_PREFIX }}-${{ steps.flutter.outputs.VERSION }}-
+            ${{ env.PUB_PREFIX }}-
+
+      - name: 缓存 CocoaPods
+        if: runner.os == 'macOS'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            app/${{ matrix.platform }}/Pods
+          key: ${{ matrix.platform }}-pods-${{ hashFiles(format('app/{0}/Podfile', matrix.platform), format('app/{0}/Podfile.lock', matrix.platform), 'app/pubspec.lock') }}
+          restore-keys: ${{ matrix.platform }}-pods-
+
+      - name: 缓存 Windows CMake 构建产物
+        if: matrix.platform == 'windows'
+        uses: actions/cache@v6
+        with:
+          path: app/build/windows/x64
+          key: windows-cmake-${{ env.MODE }}-${{ steps.flutter.outputs.VERSION }}-${{ hashFiles('app/pubspec.yaml', 'app/pubspec.lock', 'app/windows/**') }}
+          restore-keys: |
+            windows-cmake-${{ env.MODE }}-${{ steps.flutter.outputs.VERSION }}-
+
+      - run: flutter pub get
+
+      - name: 编译 Windows x64
+        if: matrix.platform == 'windows'
+        run: flutter build windows "--$env:MODE"
+
+      - name: 打包 Windows x64
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $folder = if ($env:MODE -eq 'debug') { 'Debug' } else { 'Release' }
+          $zipName = "yuansp-windows-x64-$env:MODE.zip"
+          Compress-Archive -Path "build/windows/x64/runner/$folder/*" -DestinationPath $zipName -Force
+          $hash = (Get-FileHash -Path $zipName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zipName" | Set-Content SHA256SUMS.txt -Encoding ascii
+
+      - name: 上传 Windows 产物
+        if: matrix.platform == 'windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: yuansp-windows-x64-${{ env.MODE }}
+          path: |
+            app/yuansp-windows-x64-${{ env.MODE }}.zip
+            app/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: 编译并打包未签名 IPA
+        if: matrix.platform == 'ios'
+        run: |
+          flutter build ios --"$MODE" --no-codesign
+          IPA_NAME="yuansp-ios-unsigned-${MODE}.ipa"
+          cd build/ios
+          mkdir -p ipa/Payload
+          cp -R iphoneos/Runner.app ipa/Payload/
+          (cd ipa && zip -qry "../${IPA_NAME}" Payload)
+          shasum -a 256 "$IPA_NAME" > SHA256SUMS.txt
+
+      - name: 上传 iOS 未签名 IPA
+        if: matrix.platform == 'ios'
+        uses: actions/upload-artifact@v7
+        with:
+          name: yuansp-ios-unsigned-${{ env.MODE }}
+          path: |
+            app/build/ios/yuansp-ios-unsigned-${{ env.MODE }}.ipa
+            app/build/ios/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: 构建 Android APK
+        if: matrix.platform == 'android'
+        run: flutter build apk --"$MODE" --split-per-abi
+
+      - name: 上传 Android APK
+        if: matrix.platform == 'android'
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-apks
+          path: app/build/app/outputs/flutter-apk/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: 构建 macOS 应用包
+        if: matrix.platform == 'macos'
+        run: |
+          flutter build macos --"$MODE"
+          folder=Release
+          if [[ "$MODE" == debug ]]; then folder=Debug; fi
+          cd "build/macos/Build/Products/$folder"
+          zip -qry "$GITHUB_WORKSPACE/app/yuansp-macos.zip" *.app
+
+      - name: 上传 macOS 应用包
+        if: matrix.platform == 'macos'
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-bundle
+          path: app/yuansp-macos.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - *save-pub
+
+  publish-release:
+    name: 发布 GitHub Release
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release && needs.build.result == 'success'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+
+      - name: 保持发布附件名称并生成校验文件
+        working-directory: artifacts
+        run: |
+          mv yuansp-windows-x64-release/yuansp-windows-x64-release.zip yuansp-windows-x64.zip
+          mv yuansp-ios-unsigned-release/yuansp-ios-unsigned-release.ipa yuansp-ios-unsigned.ipa
+          mv macos-bundle/yuansp-macos.zip android-apks/*.apk .
+          sha256sum *.zip *.ipa *.apk > SHA256SUMS.txt
+
+      - name: 发布四端构建包
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ inputs.tag_name }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            artifacts/*.zip
+            artifacts/*.ipa
+            artifacts/*.apk
+            artifacts/SHA256SUMS.txt

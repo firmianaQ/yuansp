@@ -46,10 +46,10 @@ node tools/build_registry.mjs --check
 
 主仓已内置两条自动化工作流，Fork 后开启 GitHub Pages（Source 选择 **GitHub Actions**）即可零成本上线自己的静态源商店官网：
 
-1. **`.github/workflows/ci.yml`（每次 Push / PR 自动校验）**：
+1. **`.github/workflows/ci.yml`（向 `main` 推送或提交 PR 时校验，支持[多端构建和发版](MULTIPLATFORM_BUILD.md)）**：
    - 自动执行 `cd sources && node tools/build_registry.mjs --check`，防止提交语法错误或忘记更新哈希的 PR 合入主干。
    - 自动构建 `web/` 静态前端，确保页面无 TypeScript 编译错误。
-2. **`.github/workflows/pages.yml`（推送至 `main` 自动上线）**：
+2. **`.github/workflows/pages.yml`（`main` 上的 `web/`、`sources/` 或此工作流变化时上线，也可手动运行）**：
    - 自动执行 `node tools/build_registry.mjs` 生成最新索引。
    - 执行 `npm run build` 打包 `web/`（构建插件会自动同步 `sources/registry`、`sources/demos`、`sources/schema` 至 `public/sources/`，工作流也会同步复制到 `dist/sources/`）。
    - 自动发布到 `https://<你的用户名>.github.io/<仓库名>/`。

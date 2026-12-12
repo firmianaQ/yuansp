@@ -149,9 +149,9 @@ export function renderHomeView(onNavigate: (tab: string) => void): HTMLElement {
       <div class="card" style="margin-top:16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
         <div>
           <strong>通过 GitHub Releases 获取预编译安装包或自行触发构建</strong>
-          <div class="source-desc">推送 <code>v*</code> 标签即可由仓库内置工作流自动产出 Android APK、macOS ZIP 与 Windows ZIP 安装包。</div>
+          <div class="source-desc">在 GitHub Actions 的 <code>CI &amp; Build</code> 中可按需构建 Android APK、macOS ZIP、Windows ZIP 和 iOS 未签名 IPA。</div>
         </div>
-        <a class="btn btn-primary" href="https://github.com/yuansp/yuansp/releases" target="_blank" rel="noopener noreferrer">查看 GitHub Releases 指引</a>
+        <a class="btn btn-primary" href="https://github.com/firmianaQ/yuansp/releases" target="_blank" rel="noopener noreferrer">查看 GitHub Releases</a>
       </div>
     </section>
 

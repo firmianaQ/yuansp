@@ -20,7 +20,7 @@ yuansp/
 ├── server/
 │   └── cf-github-proxy/       # 可选 Cloudflare Worker GitHub 白名单边缘加速模板
 ├── docs/                      # 全套工程与协议中文文档
-└── .github/workflows/         # CI 校验（ci.yml）、Pages 自动部署（pages.yml）与多端发版（release.yml）
+└── .github/workflows/         # CI 校验、多端打包与发版（ci.yml）及 Pages 部署（pages.yml）
 ```
 
 ### 包间依赖流向（单向无环）

@@ -114,18 +114,16 @@ flutter build windows --release
 
 ---
 
-## 3. GitHub Releases 多端自动构建发版指南
+## 3. 通过 GitHub Actions 构建和发布
 
-仓库 `.github/workflows/release.yml` 已配置全自动多端交叉编译流水线，无需手动逐台电脑打包：
+在仓库的 **Actions → CI & Build** 中查看检查结果和构建产物。工作流配置见 [ci.yml](../.github/workflows/ci.yml)。
 
-1. 确保所有代码与 `sources/registry/index.json` 已通过 CI（`.github/workflows/ci.yml`）全部绿灯检查。
-2. 在本地打上语义化 `v` 前缀标签并推送到 GitHub：
-   ```bash
-   git tag v2.0.0
-   git push origin v2.0.0
-   ```
-3. GitHub Actions 将并发触发 3 路矩阵编译任务：
-   - `build-android`（`ubuntu-latest`）：输出 `app-arm64-v8a-release.apk`、`app-armeabi-v7a-release.apk` 等。
-   - `build-macos`（`macos-latest`）：打包生成 `yuansp-macos.zip`。
-   - `build-windows`（`windows-latest`）：打包生成 `yuansp-windows-x64.zip`。
-4. 全部构建完成后，`publish-release` 任务自动创建对应版本 Tag 的 **GitHub Release**，附带自动生成的变更日志与三端安装包附件，客户端内建的 `checkLatestRelease()` 随即能检测到新版本并提示用户更新。
+- 向 `main` 提交 PR 时，自动校验 Dart 核心包、源仓库索引、Web 前端和 Flutter 应用。
+- 推送到 `main` 时执行相同检查。若本次推送修改了 `app/`、`packages/` 或工作流本身，检查通过后会自动生成 Windows x64 ZIP 和 iOS 未签名 IPA。
+- 手动打包时，点击 **Run workflow**，选择分支、构建模式和目标平台。可勾选 Windows、iOS、Android、macOS，默认选中前两个。普通手动构建可取消 `run_ci` 跳过检查。完成后到本次运行的 **Artifacts** 下载，保留期为 14 天。
+
+### 发布 GitHub Release
+
+1. 在 **Run workflow** 中选择要发布的版本，勾选 `publish_release`，填写 `tag_name`（例如 `v3.1.0`）。新标签会指向此次构建的提交。已有标签必须指向同一提交。仅推送标签不会触发发布。
+2. 发版会自动执行全部检查，并使用 `release` 模式构建四个平台，覆盖手动选择的平台、模式和跳过检查选项。
+3. 四端都成功后，GitHub Release 会附带自动生成的变更说明、按 ABI 拆分的 Android APK、`yuansp-macos.zip`、`yuansp-windows-x64.zip`、`yuansp-ios-unsigned.ipa` 和 `SHA256SUMS.txt`。iOS 包需自行签名后安装。
