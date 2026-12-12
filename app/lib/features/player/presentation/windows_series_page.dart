@@ -27,6 +27,24 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
   int _routeIndex = 0;
   int? _selectedEpisode;
   bool _opening = false;
+  final _detailsFocus = FocusNode(debugLabel: 'Windows series details');
+  final _playFocus = FocusNode(debugLabel: 'Windows series play button');
+  final _episodeFocus = <(int, int), FocusNode>{};
+
+  FocusNode _focusForEpisode(int index) => _episodeFocus.putIfAbsent((
+    _routeIndex,
+    index,
+  ), () => FocusNode(debugLabel: 'Windows series episode $index'));
+
+  @override
+  void dispose() {
+    _detailsFocus.dispose();
+    _playFocus.dispose();
+    for (final node in _episodeFocus.values) {
+      node.dispose();
+    }
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -73,7 +91,7 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
     }
   }
 
-  Future<void> _play(int episodeIndex) async {
+  Future<void> _play(int episodeIndex, FocusNode returnFocus) async {
     final detail = _detail;
     if (detail == null || _opening) return;
     final routes = windowsSeriesRoutes(detail, widget.args.item);
@@ -116,7 +134,19 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
         });
       }
     } finally {
-      if (mounted) setState(() => _opening = false);
+      if (mounted) {
+        setState(() => _opening = false);
+        // The focused episode was temporarily disabled during the push.
+        // Reattach focus after it is enabled on the now-active route.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+          final target =
+              returnFocus.context != null && returnFocus.canRequestFocus
+              ? returnFocus
+              : _detailsFocus;
+          target.requestFocus();
+        });
+      }
     }
   }
 
@@ -166,10 +196,11 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
         ],
         const SizedBox(height: 16),
         FilledButton.icon(
+          focusNode: _playFocus,
           autofocus: true,
           onPressed: startIndex == null || _opening
               ? null
-              : () => _play(startIndex),
+              : () => _play(startIndex, _playFocus),
           icon: const Icon(Icons.play_arrow_rounded),
           label: Text(
             resumeHere ? '继续观看 · ${episodes[startIndex].title}' : '播放',
@@ -217,6 +248,7 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
         for (var i = 0; i < episodes.length; i++)
           ListTile(
             key: ValueKey('series-episode-${episodes[i].id}-$i'),
+            focusNode: _focusForEpisode(i),
             selected: i == selected,
             leading: Icon(
               i == selected ? Icons.play_circle : Icons.play_circle_outline,
@@ -226,12 +258,13 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
                 matched?.routeIndex == _routeIndex && matched?.episodeIndex == i
                 ? Text('上次观看 · ${seriesPositionLabel(_history!.positionMs)}')
                 : null,
-            onTap: _opening ? null : () => _play(i),
+            onTap: _opening ? null : () => _play(i, _focusForEpisode(i)),
           ),
       ],
     );
 
     return WindowsSeriesNavigation(
+      fallbackFocusNode: _detailsFocus,
       onFind: () => context.push(AppRoutePaths.search),
       onBack: () => Navigator.of(context).maybePop(),
       child: Scaffold(

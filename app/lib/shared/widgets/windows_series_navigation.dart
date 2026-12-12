@@ -9,12 +9,14 @@ class WindowsSeriesNavigation extends StatelessWidget {
     this.onFind,
     this.onBack,
     this.autofocus = false,
+    this.fallbackFocusNode,
   });
 
   final Widget child;
   final VoidCallback? onFind;
   final VoidCallback? onBack;
   final bool autofocus;
+  final FocusNode? fallbackFocusNode;
 
   @override
   Widget build(BuildContext context) {
@@ -33,8 +35,13 @@ class WindowsSeriesNavigation extends StatelessWidget {
           includeRepeats: false,
         ): ?back,
       },
-      child: autofocus
-          ? Focus(autofocus: true, skipTraversal: true, child: child)
+      child: autofocus || fallbackFocusNode != null
+          ? Focus(
+              focusNode: fallbackFocusNode,
+              autofocus: autofocus,
+              skipTraversal: true,
+              child: child,
+            )
           : child,
     );
   }

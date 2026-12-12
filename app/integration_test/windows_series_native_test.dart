@@ -323,6 +323,13 @@ void main() {
               find.byType(VideoDetailPlayerPage).evaluate().isEmpty,
           '返回原剧集详情',
         );
+        if (keyboard) {
+          await _wait(
+            tester,
+            () => tester.widget<ListTile>(episode).focusNode?.hasFocus ?? false,
+            '出播放器后焦点回到原选集按钮',
+          );
+        }
         final savedEpisode = keyboard ? 'ep2' : 'ep3';
         final saved = await db.getWatchHistory(_source.id, _item.id);
         expect(
