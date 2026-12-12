@@ -12,6 +12,7 @@ class AppSettings {
     this.swipeSeekSensitivitySec = 60,
     this.enablePortraitSwipeSeek = true,
     this.autoPlayNext = true,
+    this.windowsSeriesLegacyKeys = false,
     this.loopPlay = false,
     this.defaultSkipIntroSec = 0,
     this.defaultSkipOutroSec = 0,
@@ -47,6 +48,9 @@ class AppSettings {
 
   /// 播完是否自动连播下一集。
   final bool autoPlayNext;
+
+  /// Windows 长剧播放器沿用五秒跳转及旧快捷键。
+  final bool windowsSeriesLegacyKeys;
 
   /// 是否开启单集循环播放。
   final bool loopPlay;
@@ -102,6 +106,7 @@ class AppSettings {
     int? swipeSeekSensitivitySec,
     bool? enablePortraitSwipeSeek,
     bool? autoPlayNext,
+    bool? windowsSeriesLegacyKeys,
     bool? loopPlay,
     int? defaultSkipIntroSec,
     int? defaultSkipOutroSec,
@@ -127,6 +132,7 @@ class AppSettings {
       enablePortraitSwipeSeek:
           enablePortraitSwipeSeek ?? this.enablePortraitSwipeSeek,
       autoPlayNext: autoPlayNext ?? this.autoPlayNext,
+      windowsSeriesLegacyKeys: windowsSeriesLegacyKeys ?? this.windowsSeriesLegacyKeys,
       loopPlay: loopPlay ?? this.loopPlay,
       defaultSkipIntroSec: defaultSkipIntroSec ?? this.defaultSkipIntroSec,
       defaultSkipOutroSec: defaultSkipOutroSec ?? this.defaultSkipOutroSec,
@@ -154,6 +160,7 @@ class AppSettings {
       'swipeSeekSensitivitySec': swipeSeekSensitivitySec,
       'enablePortraitSwipeSeek': enablePortraitSwipeSeek,
       'autoPlayNext': autoPlayNext,
+      'windowsSeriesLegacyKeys': windowsSeriesLegacyKeys,
       'loopPlay': loopPlay,
       'defaultSkipIntroSec': defaultSkipIntroSec,
       'defaultSkipOutroSec': defaultSkipOutroSec,
@@ -195,6 +202,7 @@ class AppSettings {
       enablePortraitSwipeSeek:
           (json['enablePortraitSwipeSeek'] as bool?) ?? true,
       autoPlayNext: (json['autoPlayNext'] as bool?) ?? true,
+      windowsSeriesLegacyKeys: (json['windowsSeriesLegacyKeys'] as bool?) ?? false,
       loopPlay: (json['loopPlay'] as bool?) ?? false,
       defaultSkipIntroSec:
           (json['defaultSkipIntroSec'] as num?)?.toInt() ?? 0,

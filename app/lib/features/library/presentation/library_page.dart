@@ -14,6 +14,7 @@ import '../../../core/providers/app_providers.dart';
 import '../../../shared/widgets/media_cache_badge.dart';
 import '../../../shared/widgets/media_cover_image.dart';
 import '../../../shared/widgets/state_views.dart';
+import '../../player/application/windows_series.dart';
 
 /// 二级「观看历史与收藏」页面：支持观看历史断点续播、剧集收藏书架与置顶管理。
 class LibraryPage extends ConsumerWidget {
@@ -195,6 +196,10 @@ class LibraryPage extends ConsumerWidget {
                               sourceEntry: sourceEntry,
                               initialEpisodeId: record.episodeId,
                               initialPositionMs: record.positionMs,
+                              initialRouteIndex: record.routeIndex,
+                              desktopSeriesItem: ref.read(windowsSeriesProvider)
+                                  ? windowsSeriesHistoryItem(record)
+                                  : null,
                             ),
                             onDelete: () => ref
                                 .read(appDatabaseProvider)
@@ -294,6 +299,11 @@ class LibraryPage extends ConsumerWidget {
                             sourceEntry: sourceEntry,
                             initialEpisodeId: history?.episodeId,
                             initialPositionMs: history?.positionMs ?? 0,
+                            initialRouteIndex: history?.routeIndex,
+                            desktopSeriesItem: ref.read(windowsSeriesProvider) &&
+                                    windowsSeriesTarget(item) != null
+                                ? item
+                                : null,
                           ),
                           onTogglePin: () => ref
                               .read(appDatabaseProvider)
@@ -408,6 +418,8 @@ class LibraryPage extends ConsumerWidget {
     required InstalledSourceEntry? sourceEntry,
     String? initialEpisodeId,
     int initialPositionMs = 0,
+    int? initialRouteIndex,
+    MediaItem? desktopSeriesItem,
   }) {
     if (sourceId == 'local.device') {
       context.push(
@@ -430,6 +442,26 @@ class LibraryPage extends ConsumerWidget {
         ),
       );
       return;
+    }
+
+    if (desktopSeriesItem != null) {
+      final target = windowsSeriesTarget(desktopSeriesItem);
+      if (target != null) {
+        final hasHistory = initialEpisodeId?.isNotEmpty ?? false;
+        context.push(
+          hasHistory ? AppRoutePaths.detail : AppRoutePaths.windowsSeries,
+          extra: DetailRouteArgs(
+            source: sourceEntry.manifest,
+            target: target,
+            item: desktopSeriesItem,
+            initialEpisodeId: initialEpisodeId,
+            initialRouteIndex: initialRouteIndex,
+            initialPositionMs: hasHistory ? initialPositionMs : null,
+            windowsSeriesPlayback: hasHistory,
+          ),
+        );
+        return;
+      }
     }
 
     context.push(

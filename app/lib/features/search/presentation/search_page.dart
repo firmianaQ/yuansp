@@ -12,6 +12,8 @@ import '../../../core/providers/app_providers.dart';
 import '../../../shared/widgets/responsive_breakpoints.dart';
 import '../../../shared/widgets/section_renderer.dart';
 import '../../../shared/widgets/state_views.dart';
+import '../../../shared/widgets/windows_series_navigation.dart';
+import '../../player/application/windows_series.dart';
 
 /// 搜索模式枚举。
 enum _SearchMode {
@@ -396,7 +398,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         sourcesAsync.value ?? const <InstalledSourceEntry>[];
     _syncAvailableSources(visibleSources);
 
-    return Scaffold(
+    final desktop = ref.watch(windowsSeriesProvider);
+    final page = Scaffold(
       appBar: AppBar(
         titleSpacing: 8,
         title: _SearchInputBar(
@@ -464,6 +467,13 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         },
       ),
     );
+    return desktop
+        ? WindowsSeriesNavigation(
+            onFind: _focusNode.requestFocus,
+            onBack: () => Navigator.of(context).maybePop(),
+            child: page,
+          )
+        : page;
   }
 
   Widget _buildModeToolbar(
@@ -746,6 +756,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   }
 
   Widget _buildAggregateResultsView(BuildContext context) {
+    final desktopResults = ref.watch(windowsSeriesProvider);
     if (_aggregateSlots.isEmpty) {
       return AppEmptyView(
         icon: Icons.checklist_rounded,
@@ -815,6 +826,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         final padding = ResponsiveBreakpoints.pagePaddingForWidth(width);
 
         return CustomScrollView(
+          key: desktopResults ? const PageStorageKey('series-aggregate-results') : null,
           slivers: [
             SliverToBoxAdapter(
               child: _AggregateStatusStrip(
@@ -871,6 +883,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                         items: slot.items,
                       ),
                       availableWidth: width,
+                      openWindowsSeriesDetails: desktopResults,
                     ),
                 ],
             ] else ...[
@@ -883,6 +896,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   items: combinedItems,
                 ),
                 availableWidth: width,
+                openWindowsSeriesDetails: desktopResults,
                 sourceLabels: sourceLabels,
                 sourceLookup: sourceLookup,
               ),
@@ -898,6 +912,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     BuildContext context,
     List<InstalledSourceEntry> sources,
   ) {
+    final desktopResults = ref.watch(windowsSeriesProvider);
     final source = sources
         .where((e) => e.manifest.id == _selectedSingleSourceId)
         .firstOrNull
@@ -937,6 +952,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         return RefreshIndicator(
           onRefresh: () => _startSingleSearch(sources, _activeKeyword),
           child: CustomScrollView(
+            key: desktopResults ? const PageStorageKey('series-single-results') : null,
             controller: _singleScrollController,
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
@@ -950,6 +966,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   items: _singleItems,
                 ),
                 availableWidth: width,
+                openWindowsSeriesDetails: desktopResults,
               ),
               SliverToBoxAdapter(
                 child: Padding(

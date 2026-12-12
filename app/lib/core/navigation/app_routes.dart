@@ -29,6 +29,9 @@ abstract final class AppRoutePaths {
   /// 长视频多线路详情播放页（兼容保留）。
   static const String detail = '/detail';
 
+  /// Windows 剧集预览，不自动打开播放器。
+  static const String windowsSeries = '/windows-series';
+
   /// 核心抖音式全屏竖滑短视频沉浸播放页（同时支持本地视频与远程源队列）。
   static const String shortFeed = '/short-feed';
 
@@ -99,6 +102,8 @@ class DetailRouteArgs {
     this.initialEpisodeId,
     this.initialRouteIndex,
     this.initialPositionMs,
+    this.windowsSeriesPlayback = false,
+    this.preloadedSeries,
   });
 
   /// 所属源清单。
@@ -118,6 +123,12 @@ class DetailRouteArgs {
 
   /// 断点续播起始毫秒位置。
   final int? initialPositionMs;
+
+  /// Windows 长剧入口：要求准确续播并使用桌面键位。
+  final bool windowsSeriesPlayback;
+
+  /// 已由剧集详情页加载的协议数据，避免选择后重复请求。
+  final VideoDetail? preloadedSeries;
 }
 
 /// 短视频上下滑沉浸流播放页传参（同时服务本地文件队列与远程解析源队列）。

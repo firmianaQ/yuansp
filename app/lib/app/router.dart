@@ -11,6 +11,7 @@ import '../features/mine/presentation/mine_page.dart';
 import '../features/player/presentation/direct_play_page.dart';
 import '../features/player/presentation/short_feed_player_page.dart';
 import '../features/player/presentation/video_detail_player_page.dart';
+import '../features/player/presentation/windows_series_page.dart';
 import '../features/search/presentation/search_page.dart';
 import '../features/sources/presentation/source_feed_page.dart';
 import '../features/sources/presentation/source_import_preview_page.dart';
@@ -86,6 +87,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             );
           }
           return ShortFeedPlayerPage(args: args);
+        },
+      ),
+      GoRoute(
+        path: AppRoutePaths.windowsSeries,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) {
+          final args = _extractExtra<DetailRouteArgs>(state);
+          return args == null
+              ? const _RouteFallbackPage(
+                  title: '缺少剧集参数',
+                  message: '请从搜索结果重新打开剧集。',
+                )
+              : WindowsSeriesPage(args: args);
         },
       ),
       GoRoute(
