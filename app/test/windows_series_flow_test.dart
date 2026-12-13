@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -64,7 +65,19 @@ const episodes = [
 ];
 const routes = [PlayRoute(id: 'primary', name: '正式线路', episodes: episodes)];
 
+PlayRoute _series(int count) => PlayRoute(
+  id: 'test-route',
+  name: '第一季',
+  episodes: [
+    for (var i = 1; i <= count; i++) EpisodeItem(id: 'e$i', title: '第$i集'),
+  ],
+);
+
 class _Service extends StubSourceExecutionService {
+  _Service({this.series = routes, this.summary = '一部测试用长剧'});
+
+  final List<PlayRoute> series;
+  final String summary;
   final detailRequests = <String>[];
 
   @override
@@ -92,8 +105,8 @@ class _Service extends StubSourceExecutionService {
       id: target.id,
       sourceId: source.id,
       title: '测试长剧',
-      summary: '一部测试用长剧',
-      routes: routes,
+      summary: summary,
+      routes: series,
     );
   }
 
@@ -265,6 +278,31 @@ Future<void> _keyboardBack(WidgetTester tester) async {
   await _step(tester);
 }
 
+Future<void> _openDetails(
+  WidgetTester tester,
+  AppDatabase db,
+  _Service service,
+  List<_Player> players,
+) async {
+  await tester.pumpWidget(_app(db, service, players));
+  await _step(tester);
+  await _find(tester);
+  await tester.tap(find.text('测试长剧'));
+  await _step(tester);
+  expect(find.byType(WindowsSeriesPage), findsOneWidget);
+  expect(players, isEmpty);
+}
+
+Future<void> _mouseClick(WidgetTester tester, Finder target) async {
+  final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+  await mouse.down(tester.getCenter(target));
+  await mouse.up();
+  await _step(tester);
+}
+
+Finder _cell(int episode) =>
+    find.byKey(ValueKey('series-episode-e$episode-${episode - 1}'));
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -295,6 +333,140 @@ void main() {
       isTrue,
     );
   });
+
+  testWidgets(
+    'long series: pinned header, tail and resume on resize without autoplay',
+    (tester) async {
+      await _setSize(tester, const Size(1280, 900));
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final players = <_Player>[];
+      final service = _Service(
+        series: [_series(326)],
+        summary: '很长的故事简介。' * 100,
+      );
+      await tester.runAsync(() => _seed(db, episodeId: 'e248'));
+      await _openDetails(tester, db, service, players);
+      expect(tester.widget<ListTile>(_cell(248)).selected, isTrue);
+      expect(_cell(1), findsNothing);
+      expect(_cell(201), findsOneWidget);
+      expect(_cell(250), findsOneWidget);
+      expect(_cell(251), findsNothing);
+
+      tester.view.physicalSize = const Size(800, 560);
+      await _step(tester);
+      expect(_cell(248).hitTestable(), findsOneWidget);
+      final title = find.text('测试长剧');
+      final heading = tester.getTopLeft(title);
+      final play = find.text('继续观看 · 第248集');
+      final action = tester.getTopLeft(play);
+      await _mouseClick(tester, find.text('301–326'));
+      expect(_cell(301).hitTestable(), findsOneWidget);
+      expect(_cell(326), findsOneWidget);
+      expect(_cell(327), findsNothing);
+      expect(_cell(248), findsNothing);
+      await tester.drag(_cell(301), const Offset(0, -400));
+      await _step(tester);
+      expect(_cell(326).hitTestable(), findsOneWidget);
+      expect(tester.getTopLeft(title), heading);
+      expect(tester.getTopLeft(play), action);
+      await _mouseClick(tester, find.text('上次观看 · 24:16'));
+      expect(_cell(248).hitTestable(), findsOneWidget);
+      expect(tester.widget<ListTile>(_cell(248)).focusNode!.hasFocus, isTrue);
+      expect(players, isEmpty);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await _step(tester);
+      expect(players.single.starts.single, (
+        sourceId: source.id,
+        episodeId: 'e248',
+        position: 1456000,
+        exact: true,
+      ));
+      await _keyboardBack(tester);
+      expect(_cell(248).hitTestable(), findsOneWidget);
+      expect(tester.widget<ListTile>(_cell(248)).focusNode!.hasFocus, isTrue);
+      await _dispose(tester, db);
+    },
+  );
+
+  testWidgets(
+    '50/51 boundary: Tab and Enter select a range, next episode returns to the new page',
+    (tester) async {
+      await _setSize(tester, const Size(1280, 900));
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final players = <_Player>[];
+      await _openDetails(tester, db, _Service(series: [_series(51)]), players);
+      expect(_cell(50), findsOneWidget);
+      expect(_cell(51), findsNothing);
+      for (var i = 0; i < 2; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await _step(tester);
+      expect(_cell(51).hitTestable(), findsOneWidget);
+      expect(_cell(50), findsNothing);
+      expect(players, isEmpty);
+      await _mouseClick(tester, find.text('1–50'));
+      await tester.ensureVisible(_cell(50));
+      await _mouseClick(tester, _cell(50));
+      expect(players.single.starts.single.episodeId, 'e50');
+      final next = find.byKey(const ValueKey('series-next'));
+      await tester.ensureVisible(next);
+      await tester.tap(next);
+      await _step(tester);
+      expect(players.single.starts.last.episodeId, 'e51');
+      players.single.debugSeedPlaybackState(
+        position: const Duration(seconds: 67),
+      );
+      await _keyboardBack(tester);
+      expect(_cell(51).hitTestable(), findsOneWidget);
+      expect(tester.widget<ListTile>(_cell(51)).selected, isTrue);
+      expect(tester.widget<ListTile>(_cell(51)).focusNode!.hasFocus, isTrue);
+      expect(_cell(50), findsNothing);
+      await _dispose(tester, db);
+    },
+  );
+
+  testWidgets(
+    'route-specific ranges: switch from 812 episodes to 50 and back without playing',
+    (tester) async {
+      await _setSize(tester, const Size(800, 560));
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final players = <_Player>[];
+      final second = PlayRoute(
+        id: 'season2',
+        name: '第二季',
+        episodes: _series(50).episodes,
+      );
+      await tester.runAsync(() => _seed(db, episodeId: 'e812'));
+      await _openDetails(
+        tester,
+        db,
+        _Service(series: [_series(812), second]),
+        players,
+      );
+      expect(_cell(812).hitTestable(), findsOneWidget);
+      await tester.tap(find.byTooltip('上一段'));
+      await _step(tester);
+      expect(_cell(751), findsOneWidget);
+      expect(_cell(812), findsNothing);
+      await tester.tap(find.text('第一季'));
+      await _step(tester);
+      await tester.tap(find.text('第二季').last);
+      await _step(tester);
+      expect(find.byTooltip('上一段'), findsNothing);
+      expect(find.text('1–50'), findsNothing);
+      expect(_cell(1).hitTestable(), findsOneWidget);
+      expect(_cell(50), findsOneWidget);
+      await tester.tap(find.text('第二季'));
+      await _step(tester);
+      await tester.tap(find.text('第一季').last);
+      await _step(tester);
+      expect(_cell(812).hitTestable(), findsOneWidget);
+      expect(players, isEmpty);
+      await _dispose(tester, db);
+    },
+  );
 
   testWidgets(
     'narrow home opens same source and exact position; missing episode never overwrites old history',
@@ -361,6 +533,7 @@ void main() {
       await _step(tester);
       expect(find.byType(WindowsSeriesPage), findsOneWidget);
       expect(find.text('选集 · 全部剧集'), findsOneWidget);
+      expect(find.text('1–50'), findsNothing);
       expect(players, isEmpty);
       expect(exec.detailRequests, [source.id]);
 
