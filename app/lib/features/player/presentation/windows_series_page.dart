@@ -1,14 +1,19 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ysp_protocol/ysp_protocol.dart';
 
+import '../../../app/theme/app_theme.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/navigation/app_routes.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../shared/widgets/media_cover_image.dart';
 import '../../../shared/widgets/windows_series_navigation.dart';
 import '../application/windows_series.dart';
+
+const _rangeSize = 50;
 
 /// Windows series details don't instantiate a player or start playback.
 class WindowsSeriesPage extends ConsumerStatefulWidget {
@@ -26,21 +31,36 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
   String? _error;
   int _routeIndex = 0;
   int? _selectedEpisode;
+  // Browsing a range must not change the resume target or start playback.
+  int _range = 0;
   bool _opening = false;
   final _detailsFocus = FocusNode(debugLabel: 'Windows series details');
   final _playFocus = FocusNode(debugLabel: 'Windows series play button');
-  final _episodeFocus = <(int, int), FocusNode>{};
+  final _episodeFocus = List.generate(
+    _rangeSize,
+    (i) => FocusNode(debugLabel: 'Windows series cell $i'),
+  );
 
-  FocusNode _focusForEpisode(int index) => _episodeFocus.putIfAbsent((
-    _routeIndex,
-    index,
-  ), () => FocusNode(debugLabel: 'Windows series episode $index'));
+  FocusNode _focusForEpisode(int index) => _episodeFocus[index % _rangeSize];
+
+  void _locate(int? index, {bool focus = false}) {
+    _range = (index ?? 0) ~/ _rangeSize;
+    if (index == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _range != index ~/ _rangeSize) return;
+      final node = _focusForEpisode(index);
+      final target = node.context;
+      if (target == null) return;
+      Scrollable.ensureVisible(target, alignment: .5);
+      if (focus && node.canRequestFocus) node.requestFocus();
+    });
+  }
 
   @override
   void dispose() {
     _detailsFocus.dispose();
     _playFocus.dispose();
-    for (final node in _episodeFocus.values) {
+    for (final node in _episodeFocus) {
       node.dispose();
     }
     super.dispose();
@@ -85,6 +105,7 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
         _history = history;
         _routeIndex = match?.routeIndex ?? (firstRoute < 0 ? 0 : firstRoute);
         _selectedEpisode = match?.episodeIndex;
+        _locate(_selectedEpisode);
       });
     } catch (_) {
       if (mounted) setState(() => _error = '暂时无法加载剧集详情。');
@@ -128,23 +149,29 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
       if (mounted) {
         setState(() {
           _history = history;
-          if (lastPlayed?.routeIndex == _routeIndex) {
-            _selectedEpisode = lastPlayed?.episodeIndex;
+          if (lastPlayed != null) {
+            _routeIndex = lastPlayed.routeIndex;
+            _selectedEpisode = lastPlayed.episodeIndex;
           }
         });
       }
     } finally {
       if (mounted) {
-        setState(() => _opening = false);
+        setState(() {
+          _opening = false;
+          _locate(_selectedEpisode);
+        });
         // The focused episode was temporarily disabled during the push.
         // Reattach focus after it is enabled on the now-active route.
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
-          final target =
-              returnFocus.context != null && returnFocus.canRequestFocus
-              ? returnFocus
-              : _detailsFocus;
-          target.requestFocus();
+          final target = returnFocus == _playFocus || _selectedEpisode == null
+              ? _playFocus
+              : _focusForEpisode(_selectedEpisode!);
+          (target.context != null && target.canRequestFocus
+                  ? target
+                  : _detailsFocus)
+              .requestFocus();
         });
       }
     }
@@ -177,89 +204,91 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
         matched?.episodeIndex == startIndex;
     final title = detail?.title ?? widget.args.item?.title ?? '剧集详情';
 
-    final selectedSeries = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final theme = Theme.of(context);
+    final heading = Row(
       children: [
-        if ((detail?.cover ?? widget.args.item?.cover) case final cover?)
-          MediaCoverImage(
-            resource: cover,
-            height: 210,
-            borderRadius: BorderRadius.circular(12),
-          ),
-        const SizedBox(height: 16),
-        Text(title, style: Theme.of(context).textTheme.headlineMedium),
-        const SizedBox(height: 8),
-        Text('播放来源：${widget.args.source.name}'),
-        if (detail != null && detail.summary.trim().isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Text(detail.summary),
-        ],
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          focusNode: _playFocus,
-          autofocus: true,
-          onPressed: startIndex == null || _opening
-              ? null
-              : () => _play(startIndex, _playFocus),
-          icon: const Icon(Icons.play_arrow_rounded),
-          label: Text(
-            resumeHere ? '继续观看 · ${episodes[startIndex].title}' : '播放',
+        Flexible(
+          child: Text(
+            '选集 · 全部剧集',
+            style: theme.textTheme.titleMedium,
+            overflow: TextOverflow.ellipsis,
           ),
         ),
-        if (historyMissing) ...[
-          const SizedBox(height: 12),
-          const Text('上次观看的剧集已不可用，请手动选择。原进度未改动。'),
+        const SizedBox(width: 12),
+        Text('共 ${episodes.length} 集', style: theme.textTheme.bodySmall),
+        if (routes.length > 1) ...[
+          const Spacer(),
+          SizedBox(
+            width: 190,
+            child: DropdownButtonFormField<int>(
+              key: ValueKey(_routeIndex),
+              initialValue: _routeIndex,
+              decoration: const InputDecoration(
+                labelText: '播放线路',
+                isDense: true,
+              ),
+              items: [
+                for (var i = 0; i < routes.length; i++)
+                  DropdownMenuItem(
+                    value: i,
+                    enabled: routes[i].episodes.isNotEmpty,
+                    child: Text(
+                      routes[i].name,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              isExpanded: true,
+              onChanged: _opening
+                  ? null
+                  : (value) {
+                      if (value == null || value == _routeIndex) return;
+                      setState(() {
+                        _routeIndex = value;
+                        _selectedEpisode = matched?.routeIndex == value
+                            ? matched?.episodeIndex
+                            : null;
+                        _locate(_selectedEpisode);
+                      });
+                    },
+            ),
+          ),
         ],
       ],
     );
 
-    final episodeList = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final actions = Row(
       children: [
-        Text('选集 · 全部剧集', style: Theme.of(context).textTheme.titleLarge),
-        if (routes.length > 1) ...[
-          const SizedBox(height: 10),
-          DropdownButtonFormField<int>(
-            initialValue: _routeIndex,
-            decoration: const InputDecoration(labelText: '播放线路'),
-            items: [
-              for (var i = 0; i < routes.length; i++)
-                DropdownMenuItem(
-                  value: i,
-                  enabled: routes[i].episodes.isNotEmpty,
-                  child: Text(routes[i].name, overflow: TextOverflow.ellipsis),
-                ),
-            ],
-            isExpanded: true,
-            onChanged: (value) {
-              if (value == null) return;
-              setState(() {
-                _routeIndex = value;
-                _selectedEpisode = null;
-              });
-            },
+        Flexible(
+          child: FilledButton.icon(
+            focusNode: _playFocus,
+            autofocus: true,
+            onPressed: startIndex == null || _opening
+                ? null
+                : () => _play(startIndex, _playFocus),
+            icon: const Icon(Icons.play_arrow_rounded),
+            label: Text(
+              resumeHere ? '继续观看 · ${episodes[startIndex].title}' : '播放',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+        if (resumeHere) ...[
+          const SizedBox(width: 12),
+          Tooltip(
+            message: '定位到${episodes[startIndex].title}',
+            child: TextButton.icon(
+              onPressed: _opening
+                  ? null
+                  : () => setState(() => _locate(startIndex, focus: true)),
+              icon: const Icon(Icons.my_location, size: 18),
+              label: Text(
+                '上次观看 · ${seriesPositionLabel(_history!.positionMs)}',
+              ),
+            ),
           ),
         ],
-        if (episodes.isEmpty)
-          const Padding(
-            padding: EdgeInsets.only(top: 12),
-            child: Text('没有可播放的剧集'),
-          ),
-        for (var i = 0; i < episodes.length; i++)
-          ListTile(
-            key: ValueKey('series-episode-${episodes[i].id}-$i'),
-            focusNode: _focusForEpisode(i),
-            selected: i == selected,
-            leading: Icon(
-              i == selected ? Icons.play_circle : Icons.play_circle_outline,
-            ),
-            title: Text(episodes[i].title),
-            subtitle:
-                matched?.routeIndex == _routeIndex && matched?.episodeIndex == i
-                ? Text('上次观看 · ${seriesPositionLabel(_history!.positionMs)}')
-                : null,
-            onTap: _opening ? null : () => _play(i, _focusForEpisode(i)),
-          ),
       ],
     );
 
@@ -268,7 +297,7 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
       onFind: () => context.push(AppRoutePaths.search),
       onBack: () => Navigator.of(context).maybePop(),
       child: Scaffold(
-        appBar: AppBar(title: Text(title)),
+        appBar: AppBar(title: const Text('剧集详情')),
         body: _error != null
             ? Center(
                 child: TextButton(onPressed: _load, child: Text(_error!)),
@@ -277,29 +306,272 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
             ? const Center(child: CircularProgressIndicator())
             : LayoutBuilder(
                 builder: (context, constraints) {
-                  return ListView(
-                    key: const PageStorageKey('windows-series-details'),
-                    padding: const EdgeInsets.all(24),
-                    children: [
-                      if (constraints.maxWidth >= 1050)
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(flex: 2, child: selectedSeries),
-                            const SizedBox(width: 28),
-                            Expanded(flex: 3, child: episodeList),
-                          ],
-                        )
-                      else ...[
-                        selectedSeries,
-                        const SizedBox(height: 24),
-                        episodeList,
+                  final compact = constraints.maxHeight < 600;
+                  final inset = compact ? 16.0 : 24.0;
+                  final height = (constraints.maxHeight * .36).clamp(
+                    150.0,
+                    250.0,
+                  );
+                  return Padding(
+                    padding: EdgeInsets.fromLTRB(inset, 8, inset, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _header(
+                          detail,
+                          title,
+                          actions,
+                          historyMissing,
+                          height,
+                          inset,
+                        ),
+                        Divider(height: inset * 1.5),
+                        heading,
+                        if (episodes.length > _rangeSize)
+                          _RangeBar(
+                            total: episodes.length,
+                            current: _range,
+                            onChanged: (range) =>
+                                setState(() => _range = range),
+                          ),
+                        const SizedBox(height: 8),
+                        Expanded(
+                          child: episodes.isEmpty
+                              ? const Center(child: Text('没有可播放的剧集'))
+                              : NotificationListener<
+                                  SizeChangedLayoutNotification
+                                >(
+                                  onNotification: (_) {
+                                    if (selected != null &&
+                                        selected ~/ _rangeSize == _range) {
+                                      _locate(selected);
+                                    }
+                                    return false;
+                                  },
+                                  child: SizeChangedLayoutNotifier(
+                                    child: _episodeGrid(episodes, selected),
+                                  ),
+                                ),
+                        ),
                       ],
-                    ],
+                    ),
                   );
                 },
               ),
       ),
+    );
+  }
+
+  Widget _header(
+    VideoDetail detail,
+    String title,
+    Widget actions,
+    bool historyMissing,
+    double height,
+    double gap,
+  ) {
+    final theme = Theme.of(context);
+    final metadata = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: theme.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '播放来源：${widget.args.source.name}',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: context.appColors.subtleText,
+          ),
+        ),
+        if (historyMissing)
+          Text(
+            '上次观看的剧集已不可用，请手动选择。原进度未改动。',
+            style: TextStyle(color: theme.colorScheme.error),
+          ),
+        if (detail.summary.trim().isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Text(
+            detail.summary,
+            style: theme.textTheme.bodyMedium?.copyWith(height: 1.55),
+          ),
+        ],
+      ],
+    );
+    return SizedBox(
+      height: height,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          MediaCoverImage(
+            resource: detail.cover ?? widget.args.item?.cover,
+            width: height * 2 / 3,
+            height: height,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          SizedBox(width: gap),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(primary: false, child: metadata),
+                ),
+                const SizedBox(height: 8),
+                actions,
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _episodeGrid(List<EpisodeItem> episodes, int? selected) {
+    final start = _range * _rangeSize;
+    final end = math.min(start + _rangeSize, episodes.length);
+    final colors = Theme.of(context).colorScheme;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const gap = 10.0;
+        final extent = MediaQuery.textScalerOf(context).scale(112);
+        final columns = math.max(1, (constraints.maxWidth / extent).floor());
+        final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+        // Only one bounded group is mounted. Keeping its cells alive lets Tab,
+        // arrow traversal and ensureVisible reach even the off-screen rows.
+        return SingleChildScrollView(
+          key: ValueKey((_routeIndex, _range)),
+          primary: false,
+          child: Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: [
+              for (var i = start; i < end; i++)
+                SizedBox(
+                  width: width,
+                  child: Tooltip(
+                    message: episodes[i].title,
+                    child: Material(
+                      color: selected == i
+                          ? colors.primary
+                          : context.appColors.mutedSurface,
+                      borderRadius: BorderRadius.circular(12),
+                      clipBehavior: Clip.antiAlias,
+                      child: ListTile(
+                        key: ValueKey('series-episode-${episodes[i].id}-$i'),
+                        focusNode: _focusForEpisode(i),
+                        selected: i == selected,
+                        selectedColor: colors.onPrimary,
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                        ),
+                        title: Text(
+                          episodes[i].title,
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onTap: _opening
+                            ? null
+                            : () => _play(i, _focusForEpisode(i)),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _RangeBar extends StatelessWidget {
+  const _RangeBar({
+    required this.total,
+    required this.current,
+    required this.onChanged,
+  });
+
+  final int total;
+  final int current;
+  final ValueChanged<int> onChanged;
+
+  String _label(int i) {
+    final first = i * _rangeSize + 1;
+    final last = math.min(first + _rangeSize - 1, total);
+    return first == last ? '$first' : '$first–$last';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final count = (total + _rangeSize - 1) ~/ _rangeSize;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // A large range count must never push the episode grid off the screen.
+        final width = MediaQuery.textScalerOf(context).scale(100);
+        if (count * width > constraints.maxWidth) {
+          return Row(
+            children: [
+              IconButton(
+                tooltip: '上一段',
+                icon: const Icon(Icons.chevron_left),
+                onPressed: current == 0 ? null : () => onChanged(current - 1),
+              ),
+              DropdownButton<int>(
+                value: current,
+                items: [
+                  for (var i = 0; i < count; i++)
+                    DropdownMenuItem(value: i, child: Text(_label(i))),
+                ],
+                onChanged: (value) {
+                  if (value != null) onChanged(value);
+                },
+              ),
+              IconButton(
+                tooltip: '下一段',
+                icon: const Icon(Icons.chevron_right),
+                onPressed: current == count - 1
+                    ? null
+                    : () => onChanged(current + 1),
+              ),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            for (var i = 0; i < count; i++)
+              SizedBox(
+                width: width,
+                child: Semantics(
+                  selected: current == i,
+                  child: TextButton(
+                    onPressed: () => onChanged(i),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      backgroundColor: i == current
+                          ? context.appColors.mutedSurface
+                          : null,
+                      textStyle: TextStyle(
+                        fontWeight: i == current
+                            ? FontWeight.w700
+                            : FontWeight.w400,
+                      ),
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(_label(i)),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }
