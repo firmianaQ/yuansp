@@ -112,6 +112,7 @@ class SeriesRangeBar extends StatefulWidget {
 
 class _SeriesRangeBarState extends State<SeriesRangeBar> {
   final _scrollController = ScrollController();
+  double _lastWidth = -1;
 
   int get _count => (widget.total + widget.rangeSize - 1) ~/ widget.rangeSize;
 
@@ -211,6 +212,10 @@ class _SeriesRangeBarState extends State<SeriesRangeBar> {
         final width = MediaQuery.textScalerOf(context).scale(92);
         final fitsInline = count * (width + 6) <= constraints.maxWidth;
         if (!fitsInline) {
+          if ((constraints.maxWidth - _lastWidth).abs() > 1) {
+            _lastWidth = constraints.maxWidth;
+            _scrollActiveIntoView(animate: false);
+          }
           return SizedBox(
             height: 34,
             child: Row(

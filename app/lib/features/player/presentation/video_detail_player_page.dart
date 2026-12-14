@@ -619,67 +619,97 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
 
     final selected = await showDialog<int>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) {
-          final start = dialogRange * rangeSize;
-          final end = math.min(start + rangeSize, episodes.length);
-          final visibleChips = [
-            for (var i = start; i < end; i++)
-              EpisodeChipData(
-                episodeId: episodes[i].id,
-                title: episodes[i].title,
-                isPlaying: i == _selectedEpisodeIndex,
+      barrierColor: Colors.black.withValues(alpha: 0.72),
+      builder: (dialogContext) => Theme(
+        data: AppTheme.dark(),
+        child: StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            final start = dialogRange * rangeSize;
+            final end = math.min(start + rangeSize, episodes.length);
+            final visibleChips = [
+              for (var i = start; i < end; i++)
+                EpisodeChipData(
+                  episodeId: episodes[i].id,
+                  title: episodes[i].title,
+                  isPlaying: i == _selectedEpisodeIndex,
+                ),
+            ];
+            return AlertDialog(
+              backgroundColor: AppTheme.netflixSurface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: const BorderSide(color: Color(0x28FFFFFF), width: 1),
               ),
-          ];
-          return AlertDialog(
-            titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 10),
-            contentPadding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-            actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            title: Row(
-              children: [
-                const Text('选集 · 全部剧集'),
-                const SizedBox(width: 10),
-                AppMetaPill(label: '共 ${episodes.length} 集'),
-              ],
-            ),
-            content: SizedBox(
-              width: 560,
-              height: 400,
-              child: episodes.isEmpty
-                  ? const Center(child: Text('本线路没有剧集'))
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (episodes.length > rangeSize) ...[
-                          SeriesRangeBar(
-                            total: episodes.length,
-                            current: dialogRange,
-                            rangeSize: rangeSize,
-                            onChanged: (r) => setDialogState(() => dialogRange = r),
-                          ),
-                          const SizedBox(height: 12),
-                        ],
-                        Expanded(
-                          child: SingleChildScrollView(
-                            child: EpisodeFlowChips(
-                              episodes: visibleChips,
-                              minChipWidth: 88,
-                              onTap: (localIdx) =>
-                                  Navigator.of(dialogContext).pop(start + localIdx),
+              titlePadding: const EdgeInsets.fromLTRB(22, 18, 22, 10),
+              contentPadding: const EdgeInsets.fromLTRB(22, 4, 22, 12),
+              actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              title: Row(
+                children: [
+                  const Text(
+                    '选集 · 全部剧集',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  AppMetaPill(label: '共 ${episodes.length} 集'),
+                  if (_routes.length > 1) ...[
+                    const Spacer(),
+                    Text(
+                      _routes[routeIndex].name,
+                      style: const TextStyle(
+                        color: Colors.white60,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              content: SizedBox(
+                width: 580,
+                height: 410,
+                child: episodes.isEmpty
+                    ? const Center(child: Text('本线路没有剧集'))
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (episodes.length > rangeSize) ...[
+                            SeriesRangeBar(
+                              total: episodes.length,
+                              current: dialogRange,
+                              rangeSize: rangeSize,
+                              onChanged: (r) =>
+                                  setDialogState(() => dialogRange = r),
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                          Expanded(
+                            child: SingleChildScrollView(
+                              child: EpisodeFlowChips(
+                                episodes: visibleChips,
+                                darkSurface: true,
+                                minChipWidth: 92,
+                                onTap: (localIdx) => Navigator.of(
+                                  dialogContext,
+                                ).pop(start + localIdx),
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: const Text('关闭'),
+                        ],
+                      ),
               ),
-            ],
-          );
-        },
+              actions: [
+                TextButton(
+                  style: TextButton.styleFrom(foregroundColor: Colors.white70),
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('关闭'),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
     if (mounted && selected != null && selected != _selectedEpisodeIndex) {
@@ -853,28 +883,48 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
                 leading: BackButton(onPressed: _returnFromWindowsSeries),
               )
             : null,
-        backgroundColor: _isDesktopFullscreen
+        backgroundColor: (_isDesktopFullscreen || _windowsSeries)
             ? Colors.black
             : (isWide ? theme.colorScheme.surface : null),
         body: _windowsNeedsEpisodeSelection
-            ? ListView(
-                padding: const EdgeInsets.all(24),
-                children: [
-                  const Text('上次观看的剧集已不可用，请手动选择。原进度未改动。'),
-                  const SizedBox(height: 16),
-                  _buildRoutesAndEpisodesSection(theme, isCompactDrawer: false),
-                ],
+            ? Theme(
+                data: AppTheme.dark(),
+                child: Container(
+                  color: AppTheme.netflixSurface,
+                  child: ListView(
+                    padding: const EdgeInsets.all(24),
+                    children: [
+                      const Text(
+                        '上次观看的剧集已不可用，请手动选择。原进度未改动。',
+                        style: TextStyle(color: Colors.white70),
+                      ),
+                      const SizedBox(height: 16),
+                      _buildRoutesAndEpisodesSection(
+                        AppTheme.dark(),
+                        isCompactDrawer: false,
+                      ),
+                    ],
+                  ),
+                ),
               )
-            : useWideTree
-                ? _buildWideCinemaLayout(theme)
-                : _buildMobilePortraitLayout(theme),
+            : _windowsSeries
+                ? Container(
+                    color: Colors.black,
+                    child: _buildPlayerBox(showBackButton: true),
+                  )
+                : useWideTree
+                    ? _buildWideCinemaLayout(theme)
+                    : _buildMobilePortraitLayout(theme),
       ),
     );
     return _windowsSeries
-        ? WindowsSeriesNavigation(
-            autofocus: _windowsNeedsEpisodeSelection,
-            onBack: _returnFromWindowsSeries,
-            child: page,
+        ? Theme(
+            data: AppTheme.dark(),
+            child: WindowsSeriesNavigation(
+              autofocus: _windowsNeedsEpisodeSelection,
+              onBack: _returnFromWindowsSeries,
+              child: page,
+            ),
           )
         : page;
   }
@@ -890,6 +940,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
           showBackButton: showBackButton,
           onBack: _windowsSeries ? _returnFromWindowsSeries : null,
           windowsSeriesPlayback: _windowsSeries,
+          extraTopActions: _windowsSeries ? _buildNetflixHudActions() : const [],
           onToggleFullscreen:
               _windowService.isSupported ? _toggleDesktopFullscreen : null,
           onExitFullscreen:
@@ -1357,6 +1408,67 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
         ],
       ),
     );
+  }
+
+  List<Widget> _buildNetflixHudActions() {
+    return [
+      StreamBuilder<bool>(
+        stream: _db.watchIsFavorite(widget.args.source.id, _videoId),
+        initialData: false,
+        builder: (context, snap) {
+          final isFav = snap.data ?? false;
+          return IconButton(
+            tooltip: isFav ? '取消追剧收藏' : '追剧收藏',
+            color: isFav ? AppTheme.netflixRed : Colors.white,
+            onPressed: _toggleFavorite,
+            icon: Icon(
+              isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+              size: 20,
+            ),
+          );
+        },
+      ),
+      Padding(
+        padding: const EdgeInsets.only(right: 4),
+        child: ListenableBuilder(
+          listenable: _playerController,
+          builder: (context, _) {
+            final enabled = _playerController.autoPlayNext;
+            return FilterChip(
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              backgroundColor: Colors.black.withValues(alpha: 0.45),
+              selectedColor: Colors.white.withValues(alpha: 0.2),
+              checkmarkColor: Colors.white,
+              side: BorderSide(
+                color: enabled ? Colors.white60 : Colors.white24,
+                width: 0.85,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(999),
+              ),
+              labelStyle: const TextStyle(
+                color: Colors.white,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+              ),
+              label: const Text('自动播放下一集'),
+              selected: enabled,
+              onSelected: (value) {
+                _playerController.setAutoPlayNext(value);
+                unawaited(
+                  ref
+                      .read(appSettingsProvider.notifier)
+                      .updateSettings(
+                        (settings) => settings.copyWith(autoPlayNext: value),
+                      ),
+                );
+              },
+            );
+          },
+        ),
+      ),
+    ];
   }
 
   List<Widget> _windowsPlaybackActions() {

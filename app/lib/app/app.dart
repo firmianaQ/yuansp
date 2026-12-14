@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/providers/app_providers.dart';
+import '../features/player/application/windows_series.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
 
@@ -14,8 +15,12 @@ class YuanspApp extends ConsumerWidget {
     // 全局激活 Android 离线下载前台服务保活监听与局域网 Web 控制台
     ref.watch(downloadForegroundBridgeProvider);
     ref.watch(lanWebConsoleProvider);
-    final themeMode =
+    final rawThemeMode =
         ref.watch(appSettingsProvider).value?.themeMode ?? ThemeMode.system;
+    final themeMode =
+        rawThemeMode == ThemeMode.system && ref.watch(windowsSeriesProvider)
+            ? ThemeMode.dark
+            : rawThemeMode;
     final router = ref.watch(appRouterProvider);
 
     return MaterialApp.router(

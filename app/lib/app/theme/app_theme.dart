@@ -66,19 +66,19 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
     glassSurface: Color(0xE0FFFFFF),
   );
 
-  /// Obsidian Cinema Dark 极简黑曜影院深色语义色板。
+  /// Obsidian Cinema Dark 极简黑曜影院深色语义色板（对标 Netflix #141414 / #E50914）。
   static const dark = AppSemanticColors(
-    cardBorder: Color(0xFF22242D),
-    subtleText: Color(0xFF8A8F9E),
-    mutedSurface: Color(0xFF1B1D24),
-    pillBackground: Color(0xFF1E2028),
-    skeletonBase: Color(0xFF1A1C23),
-    skeletonHighlight: Color(0xFF262934),
-    success: Color(0xFF34D399),
+    cardBorder: Color(0xFF2A2A2A),
+    subtleText: Color(0xFFA3A3A3),
+    mutedSurface: Color(0xFF222222),
+    pillBackground: Color(0xFF262626),
+    skeletonBase: Color(0xFF1F1F1F),
+    skeletonHighlight: Color(0xFF2C2C2C),
+    success: Color(0xFF46D369),
     warning: Color(0xFFFBBF24),
-    badgeBackground: Color(0xB809090B),
-    accentRed: Color(0xFFFF3B5C),
-    glassSurface: Color(0xCC14151A),
+    badgeBackground: Color(0xCC0A0A0A),
+    accentRed: Color(0xFFE50914),
+    glassSurface: Color(0xD9141414),
   );
 
   @override
@@ -157,10 +157,14 @@ abstract final class AppTheme {
   static const Color lightPrimaryInk = Color(0xFF14161D);
 
   /// 暗色高对比主色调（纯白）。
-  static const Color darkPrimaryInk = Color(0xFFF4F5F8);
+  static const Color darkPrimaryInk = Color(0xFFFFFFFF);
 
-  /// 品牌点缀红心高亮色。
-  static const Color accentCoral = Color(0xFFFF2E54);
+  /// 品牌点缀与 Netflix 影院红。
+  static const Color accentCoral = Color(0xFFE50914);
+  static const Color netflixRed = Color(0xFFE50914);
+  static const Color netflixBlack = Color(0xFF141414);
+  static const Color netflixSurface = Color(0xFF181818);
+  static const Color netflixCard = Color(0xFF1F1F1F);
 
   /// 兼容旧引用保留的品牌辅色。
   static const Color primaryIndigo = lightPrimaryInk;
@@ -171,9 +175,9 @@ abstract final class AppTheme {
   static const Color lightBackground = Color(0xFFF7F8FA);
   static const Color lightCard = Color(0xFFFFFFFF);
 
-  /// 深色主题黑曜画布与深炭卡片。
-  static const Color darkBackground = Color(0xFF09090B);
-  static const Color darkCard = Color(0xFF14151A);
+  /// 深色主题黑曜影院画布（Netflix #141414 / #181818）。
+  static const Color darkBackground = netflixBlack;
+  static const Color darkCard = netflixSurface;
 
   /// 影院播放器纯黑沉浸背景与控件渐变常量。
   static const Color cinemaBlack = Color(0xFF000000);
@@ -230,40 +234,40 @@ abstract final class AppTheme {
     );
   }
 
-  /// 构建 Obsidian Cinema Dark 深色主题。
+  /// 构建 Obsidian Cinema Dark 深色影院主题（Netflix #141414 体系）。
   static ThemeData dark() {
     const colorScheme = ColorScheme(
       brightness: Brightness.dark,
       primary: darkPrimaryInk,
-      onPrimary: Color(0xFF09090B),
-      primaryContainer: Color(0xFF22242D),
-      onPrimaryContainer: Color(0xFFF4F5F8),
-      secondary: Color(0xFFA1A7B5),
-      onSecondary: Color(0xFF14151A),
-      secondaryContainer: Color(0xFF1B1D24),
-      onSecondaryContainer: Color(0xFFE4E6EC),
-      tertiary: Color(0xFFFF3B5C),
+      onPrimary: Color(0xFF0A0A0A),
+      primaryContainer: Color(0xFF2A2A2A),
+      onPrimaryContainer: Color(0xFFFFFFFF),
+      secondary: Color(0xFFB3B3B3),
+      onSecondary: Color(0xFF141414),
+      secondaryContainer: Color(0xFF262626),
+      onSecondaryContainer: Color(0xFFF5F5F5),
+      tertiary: netflixRed,
       onTertiary: Color(0xFFFFFFFF),
-      tertiaryContainer: Color(0xFF3F131E),
-      onTertiaryContainer: Color(0xFFFFD6DF),
+      tertiaryContainer: Color(0xFF450A0E),
+      onTertiaryContainer: Color(0xFFFFD6D8),
       error: Color(0xFFF87171),
       onError: Color(0xFF3F0D0D),
       errorContainer: Color(0xFF5C1919),
       onErrorContainer: Color(0xFFFEE2E2),
       surface: darkBackground,
-      onSurface: Color(0xFFF4F5F8),
-      surfaceContainerLowest: Color(0xFF09090B),
-      surfaceContainerLow: Color(0xFF101116),
+      onSurface: Color(0xFFF5F5F5),
+      surfaceContainerLowest: Color(0xFF0F0F0F),
+      surfaceContainerLow: Color(0xFF161616),
       surfaceContainer: darkCard,
-      surfaceContainerHigh: Color(0xFF1B1D24),
-      surfaceContainerHighest: Color(0xFF242731),
-      onSurfaceVariant: Color(0xFF8A8F9E),
-      outline: Color(0xFF2E313D),
-      outlineVariant: Color(0xFF22242D),
-      shadow: Color(0x52000000),
-      scrim: Color(0xA6000000),
-      inverseSurface: Color(0xFFF4F5F8),
-      onInverseSurface: Color(0xFF111318),
+      surfaceContainerHigh: Color(0xFF222222),
+      surfaceContainerHighest: Color(0xFF2C2C2C),
+      onSurfaceVariant: Color(0xFFA3A3A3),
+      outline: Color(0xFF3A3A3A),
+      outlineVariant: Color(0xFF262626),
+      shadow: Color(0x80000000),
+      scrim: Color(0xB8000000),
+      inverseSurface: Color(0xFFF5F5F5),
+      onInverseSurface: Color(0xFF141414),
       inversePrimary: lightPrimaryInk,
     );
 
@@ -272,7 +276,7 @@ abstract final class AppTheme {
       semanticColors: AppSemanticColors.dark,
       scaffoldBackground: darkBackground,
       cardBackground: darkCard,
-      dividerColor: const Color(0xFF22242D),
+      dividerColor: const Color(0xFF262626),
       overlayStyle: SystemUiOverlayStyle.light.copyWith(
         statusBarColor: Colors.transparent,
         systemNavigationBarColor: darkCard,

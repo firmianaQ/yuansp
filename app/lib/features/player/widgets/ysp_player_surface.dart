@@ -17,6 +17,7 @@ import 'package:ysp_engine/ysp_engine.dart';
 import 'package:ysp_protocol/ysp_protocol.dart';
 import 'package:ysp_proxy/ysp_proxy.dart';
 
+import '../../../app/theme/app_theme.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/settings/app_settings.dart';
 import '../../../core/window/desktop_window_service.dart';
@@ -1106,6 +1107,7 @@ class YspPlayerSurface extends ConsumerStatefulWidget {
     this.onToggleAlwaysOnTop,
     this.wheelControlsFeed = false,
     this.windowsSeriesPlayback = false,
+    this.extraTopActions = const <Widget>[],
     this.onOpenEpisodeDrawer,
     this.onRequestRetry,
   });
@@ -1172,6 +1174,9 @@ class YspPlayerSurface extends ConsumerStatefulWidget {
 
   /// Windows long-series keys are scoped to the canvas rather than global.
   final bool windowsSeriesPlayback;
+
+  /// Optional compact controls rendered inside the dark top HUD bar.
+  final List<Widget> extraTopActions;
 
   /// 全屏时可选呼出选集列表回调。
   final VoidCallback? onOpenEpisodeDrawer;
@@ -3052,6 +3057,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                       ),
                     ),
                   ),
+                ...widget.extraTopActions,
                 IconButton(
                   tooltip: ctrl.danmakuEnabled ? '关闭弹幕' : '开启弹幕',
                   color: ctrl.danmakuEnabled ? Colors.lightBlueAccent : Colors.white70,
@@ -3066,6 +3072,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                   ),
                 ),
                 if (_isDesktop &&
+                    !widget.windowsSeriesPlayback &&
                     widget.onToggleTheaterMode != null &&
                     !widget.isFullscreen)
                   IconButton(
@@ -3190,9 +3197,13 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                           overlayShape: const RoundSliderOverlayShape(
                             overlayRadius: 14,
                           ),
-                          activeTrackColor: Theme.of(context).colorScheme.primary,
+                          activeTrackColor: widget.windowsSeriesPlayback
+                              ? AppTheme.netflixRed
+                              : Theme.of(context).colorScheme.primary,
                           inactiveTrackColor: Colors.transparent,
-                          thumbColor: Colors.white,
+                          thumbColor: widget.windowsSeriesPlayback
+                              ? AppTheme.netflixRed
+                              : Colors.white,
                         ),
                         child: Slider(
                           value: currentMs,

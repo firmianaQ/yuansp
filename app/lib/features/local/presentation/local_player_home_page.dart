@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -554,6 +556,7 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
       for (final entry in visibleSources) entry.manifest.id: entry.manifest,
     };
     final page = Scaffold(
+      backgroundColor: windowsSeries ? AppTheme.netflixBlack : null,
       body: SafeArea(
         bottom: false,
         child: RefreshIndicator(
@@ -568,6 +571,18 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
             controller: _scrollController,
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
+              if (windowsSeries)
+                SliverToBoxAdapter(
+                  child: _buildNetflixTopBar(
+                    context: context,
+                    visibleSources: visibleSources,
+                    activeEntry: activeEntry,
+                    showHidden: showHidden,
+                    isLocalMode: isLocalMode,
+                    downloadService: downloadService,
+                  ),
+                )
+              else ...[
               // 顶部 1 行极简标题与动作图标
               SliverToBoxAdapter(
                 child: Padding(
@@ -786,6 +801,19 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
                   ),
                 ),
               ),
+              ],
+
+              if (windowsSeries &&
+                  activeEntry != null &&
+                  remoteFeed != null &&
+                  remoteFeed.items.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: _buildNetflixBillboard(
+                    source: activeEntry.manifest,
+                    feed: remoteFeed,
+                    histories: histories,
+                  ),
+                ),
 
               if (windowsSeries)
                 SliverToBoxAdapter(
@@ -1000,6 +1028,27 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
                     ),
                   )
                 else ...[
+                  if (windowsSeries && remoteFeed.items.length >= 3)
+                    SliverToBoxAdapter(
+                      child: _buildNetflixTop10Rail(
+                        source: activeEntry.manifest,
+                        feed: remoteFeed,
+                      ),
+                    ),
+                  if (windowsSeries)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 16, 24, 6),
+                        child: Text(
+                          '全部热播剧集',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                      ),
+                    ),
                   SliverLayoutBuilder(
                     builder: (ctx, constraints) {
                       final w = constraints.crossAxisExtent;
@@ -1079,15 +1128,657 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
       ),
     );
     return windowsSeries
-        ? WindowsSeriesNavigation(
-            autofocus: true,
-            onFind: () => context.push(
-              AppRoutePaths.search,
-              extra: SearchRouteArgs(initialSourceId: activeEntry?.manifest.id),
+        ? Theme(
+            data: AppTheme.dark(),
+            child: WindowsSeriesNavigation(
+              autofocus: true,
+              onFind: () => context.push(
+                AppRoutePaths.search,
+                extra: SearchRouteArgs(initialSourceId: activeEntry?.manifest.id),
+              ),
+              child: page,
             ),
-            child: page,
           )
         : page;
+  }
+
+  void _openSeriesOrShort(
+    SourceManifest source,
+    _RemoteSourceFeedState feed,
+    int index,
+  ) {
+    final item = feed.items[index];
+    final target = windowsSeriesTarget(item);
+    if (target != null) {
+      context.push(
+        AppRoutePaths.windowsSeries,
+        extra: DetailRouteArgs(source: source, target: target, item: item),
+      );
+    } else {
+      _openRemoteShortFeed(source, feed, index);
+    }
+  }
+
+  Widget _buildNetflixTopBar({
+    required BuildContext context,
+    required List<InstalledSourceEntry> visibleSources,
+    required InstalledSourceEntry? activeEntry,
+    required bool showHidden,
+    required bool isLocalMode,
+    required OfflineDownloadService downloadService,
+  }) {
+    return Container(
+      height: 58,
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xEE0B0B0B), Color(0x99141414)],
+        ),
+        border: Border(
+          bottom: BorderSide(color: Color(0x14FFFFFF), width: 0.75),
+        ),
+      ),
+      child: Row(
+        children: [
+          GestureDetector(
+            onLongPress: () {
+              ref
+                  .read(appSettingsProvider.notifier)
+                  .toggleHiddenSourcesVisible();
+              final next =
+                  !(ref.read(appSettingsProvider).value?.showHiddenSources ??
+                      false);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(next ? '已显示全部隐藏来源' : '已隐藏私密来源')),
+              );
+            },
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'YUANSP',
+                  style: TextStyle(
+                    color: AppTheme.netflixRed,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -0.6,
+                  ),
+                ),
+                if (showHidden) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: const BoxDecoration(
+                      color: AppTheme.netflixRed,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 28),
+          Expanded(
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                _NetflixNavTab(
+                  label: '本地',
+                  selected: activeEntry == null,
+                  onTap: () => _selectSourceTab(null),
+                ),
+                for (final entry in visibleSources)
+                  _NetflixNavTab(
+                    label: entry.manifest.name,
+                    selected: activeEntry?.manifest.id == entry.manifest.id,
+                    onTap: () => _selectSourceTab(
+                      entry.manifest.id,
+                      manifest: entry.manifest,
+                    ),
+                  ),
+                _NetflixNavTab(
+                  label: '+ 添加片源',
+                  selected: false,
+                  muted: true,
+                  onTap: _openVideoSourcesHub,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          IconButton(
+            tooltip: '搜索片源',
+            color: Colors.white,
+            onPressed: () {
+              context.push(
+                AppRoutePaths.search,
+                extra: SearchRouteArgs(initialSourceId: activeEntry?.manifest.id),
+              );
+            },
+            icon: const Icon(Icons.search_rounded, size: 22),
+          ),
+          StreamBuilder<List<DownloadTaskRecord>>(
+            stream: downloadService.tasksStream,
+            initialData: downloadService.currentTasks,
+            builder: (context, snapshot) {
+              final tasks = snapshot.data ?? const <DownloadTaskRecord>[];
+              final activeCount = tasks
+                  .where(
+                    (t) =>
+                        t.status == DownloadStatus.downloading ||
+                        t.status == DownloadStatus.queued,
+                  )
+                  .length;
+              return Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  IconButton(
+                    tooltip: '下载管理',
+                    color: Colors.white,
+                    onPressed: () => context.push(AppRoutePaths.downloads),
+                    icon: const Icon(Icons.download_rounded, size: 21),
+                  ),
+                  if (activeCount > 0)
+                    Positioned(
+                      right: 6,
+                      top: 6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.netflixRed,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '$activeCount',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+          PopupMenuButton<String>(
+            tooltip: '更多菜单',
+            color: AppTheme.netflixCard,
+            onSelected: _handleMenuAction,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: const BorderSide(color: Color(0x22FFFFFF)),
+            ),
+            position: PopupMenuPosition.under,
+            itemBuilder: (ctx) => [
+              const PopupMenuItem(
+                value: 'video_sources',
+                child: _MenuEntryRow(icon: Icons.dns_outlined, label: '视频源'),
+              ),
+              const PopupMenuDivider(),
+              if (isLocalMode) ...[
+                const PopupMenuItem(
+                  value: 'scan_dirs',
+                  child: _MenuEntryRow(
+                    icon: Icons.folder_copy_outlined,
+                    label: '设置扫描目录',
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'add_local_videos',
+                  child: _MenuEntryRow(
+                    icon: Icons.video_call_outlined,
+                    label: '添加单个视频文件',
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'toggle_view',
+                  child: _MenuEntryRow(
+                    icon: _isGridMode
+                        ? Icons.view_agenda_outlined
+                        : Icons.grid_view_rounded,
+                    label: _isGridMode ? '切换列表视图' : '切换网格视图',
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'rescan_local',
+                  child: _MenuEntryRow(
+                    icon: Icons.refresh_rounded,
+                    label: '重新扫描本地视频',
+                  ),
+                ),
+                const PopupMenuDivider(),
+              ],
+              const PopupMenuItem(
+                value: 'downloads',
+                child: _MenuEntryRow(
+                  icon: Icons.download_done_rounded,
+                  label: '下载管理',
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'favorites',
+                child: _MenuEntryRow(
+                  icon: Icons.favorite_border_rounded,
+                  label: '我的收藏',
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'history',
+                child: _MenuEntryRow(
+                  icon: Icons.history_rounded,
+                  label: '观看历史',
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'settings',
+                child: _MenuEntryRow(icon: Icons.settings_outlined, label: '设置'),
+              ),
+            ],
+            child: const Padding(
+              padding: EdgeInsets.all(8),
+              child: Icon(Icons.more_horiz_rounded, color: Colors.white, size: 22),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNetflixBillboard({
+    required SourceManifest source,
+    required _RemoteSourceFeedState feed,
+    required List<WatchHistory> histories,
+  }) {
+    final featured = feed.items.first;
+    final historyMatch = histories
+        .where((h) => h.sourceId == source.id && h.videoId == featured.id)
+        .firstOrNull;
+    final activeTabName = feed.tabs.isNotEmpty
+        ? feed.tabs[feed.selectedTabIndex.clamp(0, feed.tabs.length - 1)].title
+        : source.name;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 780;
+        final bannerHeight = wide ? 310.0 : 250.0;
+        return SizedBox(
+          height: bannerHeight,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Full-bleed blurred artwork backdrop
+              if (featured.cover != null && featured.cover!.url.isNotEmpty)
+                Positioned.fill(
+                  child: ImageFiltered(
+                    imageFilter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
+                    child: Opacity(
+                      opacity: 0.58,
+                      child: MediaCoverImage(
+                        resource: featured.cover,
+                        fit: BoxFit.cover,
+                        borderRadius: BorderRadius.zero,
+                      ),
+                    ),
+                  ),
+                ),
+              // Netflix cinema vignettes fading seamlessly into #141414
+              const Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [
+                        Color(0xF2141414),
+                        Color(0xC8141414),
+                        Color(0x33141414),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      colors: [
+                        AppTheme.netflixBlack,
+                        Color(0x44141414),
+                        Color(0x00141414),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              // Right spotlight poster
+              if (wide && featured.cover != null)
+                Positioned(
+                  right: 36,
+                  top: 22,
+                  bottom: 24,
+                  child: AspectRatio(
+                    aspectRatio: 2 / 3,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0xCC000000),
+                            blurRadius: 34,
+                            offset: Offset(0, 14),
+                          ),
+                        ],
+                      ),
+                      child: MediaCoverImage(
+                        resource: featured.cover,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                ),
+              // Left editorial block
+              Positioned(
+                left: 24,
+                right: wide ? 260 : 24,
+                bottom: 24,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTheme.netflixRed,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: const Text(
+                            'TOP 1',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.4,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            [
+                              activeTabName,
+                              if (featured.badge != null &&
+                                  featured.badge!.trim().isNotEmpty)
+                                featured.badge!.trim(),
+                              if (featured.subtitle != null &&
+                                  featured.subtitle!.trim().isNotEmpty)
+                                featured.subtitle!.trim(),
+                            ].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      featured.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: wide ? 30 : 22,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.5,
+                        height: 1.15,
+                      ),
+                    ),
+                    if (featured.summary != null &&
+                        featured.summary!.trim().isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 540),
+                        child: Text(
+                          featured.summary!.trim(),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 13,
+                            height: 1.45,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: Colors.black,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 22,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            textStyle: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          onPressed: () {
+                            final target = windowsSeriesTarget(featured);
+                            if (historyMatch != null && target != null) {
+                              context.push(
+                                AppRoutePaths.detail,
+                                extra: DetailRouteArgs(
+                                  source: source,
+                                  target: target,
+                                  item: featured,
+                                  initialEpisodeId: historyMatch.episodeId,
+                                  initialRouteIndex: historyMatch.routeIndex,
+                                  initialPositionMs: historyMatch.positionMs,
+                                  windowsSeriesPlayback: true,
+                                ),
+                              );
+                            } else {
+                              _openSeriesOrShort(source, feed, 0);
+                            }
+                          },
+                          icon: const Icon(Icons.play_arrow_rounded, size: 22),
+                          label: Text(
+                            historyMatch != null &&
+                                    historyMatch.episodeTitle.isNotEmpty
+                                ? '继续观看 · ${historyMatch.episodeTitle}'
+                                : '立即观看',
+                          ),
+                        ),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.white.withValues(alpha: 0.2),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            textStyle: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          onPressed: () => _openSeriesOrShort(source, feed, 0),
+                          icon: const Icon(Icons.info_outline_rounded, size: 19),
+                          label: const Text('剧集详情'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildNetflixTop10Rail({
+    required SourceManifest source,
+    required _RemoteSourceFeedState feed,
+  }) {
+    final count = math.min(10, feed.items.length);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 14, 0, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 24),
+            child: Text(
+              '今日热播 TOP 10',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.2,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 210,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              itemCount: count,
+              separatorBuilder: (_, _) => const SizedBox(width: 14),
+              itemBuilder: (context, idx) {
+                final item = feed.items[idx];
+                final rank = idx + 1;
+                return InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => _openSeriesOrShort(source, feed, idx),
+                  child: SizedBox(
+                    width: rank >= 10 ? 186 : 168,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        // Giant Netflix outlined rank number behind left edge
+                        Positioned(
+                          left: 0,
+                          bottom: 22,
+                          child: _NetflixRankNumber(rank: rank),
+                        ),
+                        // 2:3 Poster card shifted right over the number
+                        Positioned(
+                          right: 0,
+                          top: 0,
+                          bottom: 0,
+                          width: 124,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(8),
+                                        boxShadow: const [
+                                          BoxShadow(
+                                            color: Color(0x99000000),
+                                            blurRadius: 14,
+                                            offset: Offset(-4, 6),
+                                          ),
+                                        ],
+                                      ),
+                                      child: MediaCoverImage(
+                                        resource: item.cover,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                    ),
+                                    if (item.badge != null &&
+                                        item.badge!.trim().isNotEmpty)
+                                      Positioned(
+                                        right: 6,
+                                        top: 6,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: Colors.black.withValues(
+                                              alpha: 0.72,
+                                            ),
+                                            borderRadius: BorderRadius.circular(4),
+                                          ),
+                                          child: Text(
+                                            item.badge!.trim(),
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                item.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildLocalEmptySliver(bool windowsSeries) {
@@ -1124,21 +1815,20 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
     ));
     if (rows.isEmpty) return const SizedBox.shrink();
 
-    final theme = Theme.of(context);
-    final appColors = context.appColors;
-
     return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 8, 0, 12),
+      padding: const EdgeInsets.fromLTRB(0, 12, 0, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
+            padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Row(
               children: [
-                Text(
+                const Text(
                   '继续观看',
-                  style: theme.textTheme.titleMedium?.copyWith(
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.2,
                   ),
@@ -1150,28 +1840,31 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
           ),
           const SizedBox(height: 10),
           SizedBox(
-            height: 92,
+            height: 112,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 20),
+              padding: const EdgeInsets.symmetric(horizontal: 24),
               itemCount: rows.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              separatorBuilder: (_, _) => const SizedBox(width: 14),
               itemBuilder: (context, index) {
                 final row = rows[index];
                 final durationMs = row.record.durationMs;
                 final progress = durationMs > 0
-                    ? (row.record.positionMs / durationMs).clamp(0.06, 1.0)
-                    : 0.28;
+                    ? (row.record.positionMs / durationMs).clamp(0.08, 1.0)
+                    : 0.32;
                 final resumeLabel =
                     '继续看 ${row.record.episodeTitle.isEmpty ? '上次剧集' : row.record.episodeTitle} · ${seriesPositionLabel(row.record.positionMs)}';
                 return SizedBox(
                   key: ValueKey('series-resume-${row.record.id}'),
-                  width: 288,
+                  width: 272,
                   child: Material(
-                    color: theme.cardTheme.color ?? theme.colorScheme.surfaceContainerLowest,
+                    color: AppTheme.netflixCard,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      side: BorderSide(color: appColors.cardBorder, width: 0.9),
+                      borderRadius: BorderRadius.circular(8),
+                      side: const BorderSide(
+                        color: Color(0x1FFFFFFF),
+                        width: 0.8,
+                      ),
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
@@ -1202,71 +1895,90 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
                       child: Column(
                         children: [
                           Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(10, 8, 12, 7),
-                              child: Row(
-                                children: [
-                                  SizedBox(
-                                    width: 52,
-                                    height: 72,
-                                    child: Stack(
-                                      fit: StackFit.expand,
-                                      children: [
-                                        MediaCoverImage(
-                                          resource: row.item.cover ??
-                                              MediaCoverImage.decodeFlexible(
-                                                row.record.coverUrl,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                MediaCoverImage(
+                                  resource: row.item.cover ??
+                                      MediaCoverImage.decodeFlexible(
+                                        row.record.coverUrl,
+                                      ),
+                                  fit: BoxFit.cover,
+                                  borderRadius: BorderRadius.zero,
+                                ),
+                                const DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.bottomCenter,
+                                      end: Alignment.topCenter,
+                                      colors: [
+                                        Color(0xEB0A0A0A),
+                                        Color(0x880A0A0A),
+                                        Color(0x1A0A0A0A),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    12,
+                                    10,
+                                    10,
+                                    10,
+                                  ),
+                                  child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.end,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              row.record.title,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w800,
+                                                height: 1.2,
                                               ),
-                                          width: 52,
-                                          height: 72,
-                                          borderRadius: BorderRadius.circular(8),
-                                        ),
-                                        DecoratedBox(
-                                          decoration: BoxDecoration(
-                                            borderRadius: BorderRadius.circular(8),
-                                            color: Colors.black.withValues(alpha: 0.24),
-                                          ),
-                                          child: const Center(
-                                            child: Icon(
-                                              Icons.play_arrow_rounded,
-                                              color: Colors.white,
-                                              size: 22,
                                             ),
-                                          ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              resumeLabel,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: Colors.white70,
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                          ],
                                         ),
-                                      ],
-                                    ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        width: 30,
+                                        height: 30,
+                                        decoration: const BoxDecoration(
+                                          color: Colors.white,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Icon(
+                                          Icons.play_arrow_rounded,
+                                          color: Colors.black,
+                                          size: 20,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          row.record.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: theme.textTheme.titleSmall?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                            height: 1.25,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 5),
-                                        Text(
-                                          resumeLabel,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: theme.textTheme.bodySmall?.copyWith(
-                                            color: appColors.subtleText,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
                           ),
                           SizedBox(
@@ -1274,11 +1986,13 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
                             child: Stack(
                               fit: StackFit.expand,
                               children: [
-                                ColoredBox(color: appColors.mutedSurface),
+                                const ColoredBox(color: Color(0xFF3A3A3A)),
                                 FractionallySizedBox(
                                   alignment: Alignment.centerLeft,
                                   widthFactor: progress,
-                                  child: ColoredBox(color: appColors.accentRed),
+                                  child: const ColoredBox(
+                                    color: AppTheme.netflixRed,
+                                  ),
                                 ),
                               ],
                             ),
@@ -2131,4 +2845,94 @@ String _formatBytes(int bytes) {
     return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
   return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+}
+
+class _NetflixNavTab extends StatelessWidget {
+  const _NetflixNavTab({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.muted = false,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final bool muted;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const SizedBox(height: 3),
+            Text(
+              label,
+              style: TextStyle(
+                color: selected
+                    ? Colors.white
+                    : (muted ? Colors.white54 : Colors.white70),
+                fontSize: 13.5,
+                fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 4),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              height: 2.5,
+              width: selected ? 20 : 0,
+              decoration: BoxDecoration(
+                color: AppTheme.netflixRed,
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NetflixRankNumber extends StatelessWidget {
+  const _NetflixRankNumber({required this.rank});
+
+  final int rank;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = '$rank';
+    final fontSize = rank >= 10 ? 78.0 : 94.0;
+    return Stack(
+      children: [
+        Text(
+          text,
+          style: TextStyle(
+            fontSize: fontSize,
+            fontWeight: FontWeight.w900,
+            height: 0.86,
+            letterSpacing: -5,
+            foreground: Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 3.2
+              ..color = const Color(0xFF666666),
+          ),
+        ),
+        Text(
+          text,
+          style: TextStyle(
+            fontSize: fontSize,
+            fontWeight: FontWeight.w900,
+            height: 0.86,
+            letterSpacing: -5,
+            color: AppTheme.netflixBlack,
+          ),
+        ),
+      ],
+    );
+  }
 }
