@@ -524,7 +524,7 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
       child: LayoutBuilder(
         builder: (context, box) {
           final showSidePoster = box.maxWidth >= 740 && cover != null;
-          final posterH = (height - (compact ? 42 : 60)).clamp(120.0, 224.0);
+          final posterH = (height - (compact ? 68 : 78)).clamp(108.0, 206.0);
           final posterW = posterH * 2 / 3;
 
           return Stack(
