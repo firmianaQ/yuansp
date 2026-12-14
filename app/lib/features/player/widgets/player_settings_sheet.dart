@@ -138,6 +138,7 @@ class PlayerSettingsSheet extends StatefulWidget {
     required this.onStreamSelected,
     required this.onSubtitleSelected,
     this.onSaveSkipAsDefault,
+    this.isDesktopPanel = false,
   });
 
   final PlayerSettingsData initial;
@@ -156,17 +157,18 @@ class PlayerSettingsSheet extends StatefulWidget {
   final ValueChanged<int> onStreamSelected;
   final ValueChanged<int> onSubtitleSelected;
   final void Function(int introSec, int outroSec)? onSaveSkipAsDefault;
+  final bool isDesktopPanel;
 
   @override
   State<PlayerSettingsSheet> createState() => _PlayerSettingsSheetState();
 }
 
 class _PlayerSettingsSheetState extends State<PlayerSettingsSheet> {
-  static const Color _sheetBg = Color(0xF5131419);
-  static const Color _cardBg = Color(0xFF1C1E26);
-  static const Color _chipBg = Color(0xFF272A35);
+  static const Color _sheetBg = Color(0xF5141414);
+  static const Color _cardBg = Color(0xFF1F1F1F);
+  static const Color _chipBg = Color(0xFF2B2B2B);
   static const Color _chipSelectedBg = Colors.white;
-  static const Color _chipSelectedFg = Color(0xFF111216);
+  static const Color _chipSelectedFg = Color(0xFF0A0A0A);
 
   static const List<double> _speeds = [
     0.5,
@@ -229,37 +231,59 @@ class _PlayerSettingsSheetState extends State<PlayerSettingsSheet> {
     final hasValidStream =
         currentStream != null && currentStream.url.trim().isNotEmpty;
 
+    final desktop = widget.isDesktopPanel;
     return Container(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.78,
-      ),
+      constraints: desktop
+          ? const BoxConstraints.expand()
+          : BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+            ),
       decoration: BoxDecoration(
         color: _sheetBg,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        border: Border(
-          top: BorderSide(
-            color: Colors.white.withValues(alpha: 0.1),
-            width: 0.75,
-          ),
-        ),
+        borderRadius: desktop
+            ? BorderRadius.circular(14)
+            : const BorderRadius.vertical(top: Radius.circular(24)),
+        border: desktop
+            ? Border.all(
+                color: Colors.white.withValues(alpha: 0.14),
+                width: 0.9,
+              )
+            : Border(
+                top: BorderSide(
+                  color: Colors.white.withValues(alpha: 0.1),
+                  width: 0.75,
+                ),
+              ),
+        boxShadow: desktop
+            ? const [
+                BoxShadow(
+                  color: Color(0xAA000000),
+                  blurRadius: 28,
+                  offset: Offset(-8, 0),
+                ),
+              ]
+            : null,
       ),
       child: SafeArea(
         top: false,
+        bottom: !desktop,
         child: Column(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisSize: desktop ? MainAxisSize.max : MainAxisSize.min,
           children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 38,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.24),
-                borderRadius: BorderRadius.circular(2),
+            if (!desktop) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.24),
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
-            ),
+            ],
             // 顶部极简标题栏
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 16, 10),
+              padding: EdgeInsets.fromLTRB(20, desktop ? 16 : 12, 16, 10),
               child: Row(
                 children: [
                   const Text(

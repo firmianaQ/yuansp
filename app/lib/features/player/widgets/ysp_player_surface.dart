@@ -58,6 +58,9 @@ class YspPlayerController extends ChangeNotifier {
   bool _confirmedPlayback = false;
   Duration _lastTransportPosition = Duration.zero;
   Duration? _confirmExactStartPosition;
+  LocalMediaProxyServer? _lastProxyServer;
+  final Set<int> _failedStreamIndices = <int>{};
+  Timer? _codecFallbackTimer;
 
   mk.Player? _player;
   mkv.VideoController? _videoController;
@@ -254,6 +257,7 @@ class YspPlayerController extends ChangeNotifier {
           if (advancing && _playing && _duration > Duration.zero &&
               pos > Duration.zero && _confirmExactStartPosition == null) {
             _confirmedPlayback = true;
+            _codecFallbackTimer?.cancel();
             _errorMessage = null;
           }
         }
@@ -312,10 +316,43 @@ class YspPlayerController extends ChangeNotifier {
     );
     _subs.add(
       player.stream.error.listen((err) {
-        if (err.trim().isNotEmpty) {
-          _errorMessage = err;
+        final trimmed = err.trim();
+        if (trimmed.isEmpty) return;
+        final isCodecFailure = trimmed.contains(
+          'Failed to initialize a decoder for codec',
+        );
+        if (isCodecFailure) {
+          // If playback is already advancing, ignore non-fatal auxiliary track warnings.
+          if (_confirmedPlayback ||
+              (_playing && _position > const Duration(milliseconds: 500))) {
+            return;
+          }
+          final nextIdx = _findNextUntriedStreamIndex();
+          if (nextIdx != null) {
+            _failedStreamIndices.add(_selectedStreamIndex);
+            _codecFallbackTimer?.cancel();
+            _codecFallbackTimer = Timer(const Duration(milliseconds: 450), () {
+              if (_disposed ||
+                  _confirmedPlayback ||
+                  (_playing && _position > const Duration(milliseconds: 500))) {
+                return;
+              }
+              final nextQuality =
+                  _availableStreams[nextIdx].quality ?? '备用清晰度';
+              onToast?.call('当前清晰度编码暂不支持，已自动切换至 $nextQuality');
+              unawaited(
+                switchQuality(nextIdx, proxyServer: _lastProxyServer),
+              );
+            });
+            return;
+          }
+          _errorMessage =
+              '当前视频编码暂不被播放器内核支持（常见于 H.266/ByteVC2 流），请切换其他清晰度或线路';
           _safeNotify();
+          return;
         }
+        _errorMessage = trimmed;
+        _safeNotify();
       }),
     );
     _subs.add(
@@ -405,6 +442,17 @@ class YspPlayerController extends ChangeNotifier {
     }
   }
 
+  int? _findNextUntriedStreamIndex() {
+    if (_availableStreams.length <= 1) return null;
+    for (var i = _selectedStreamIndex + 1; i < _availableStreams.length; i++) {
+      if (!_failedStreamIndices.contains(i)) return i;
+    }
+    for (var i = 0; i < _selectedStreamIndex; i++) {
+      if (!_failedStreamIndices.contains(i)) return i;
+    }
+    return null;
+  }
+
   /// 打开并播放流媒体（自动校验离线缓存、反代解密与自定义请求头）。
   Future<void> openStream(
     PlayableStream stream, {
@@ -422,6 +470,9 @@ class YspPlayerController extends ChangeNotifier {
     bool autoPlay = true,
   }) async {
     _rootStream = stream;
+    _lastProxyServer = proxyServer;
+    _failedStreamIndices.clear();
+    _codecFallbackTimer?.cancel();
     _availableStreams = [stream, ...stream.alternatives];
     _selectedStreamIndex =
         streamIndex.clamp(0, _availableStreams.length - 1);
@@ -569,6 +620,8 @@ class YspPlayerController extends ChangeNotifier {
     final rawOriginalUrl = target.url.trim();
     _selectedStreamIndex = index;
     _errorMessage = null;
+    _confirmedPlayback = false;
+    _codecFallbackTimer?.cancel();
     _pendingSeek = currentPos;
     _pendingSeekIsExact = false;
     _pendingSkipIntro = false;
@@ -1063,6 +1116,7 @@ class YspPlayerController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _sleepTimer?.cancel();
+    _codecFallbackTimer?.cancel();
     for (final s in _subs) {
       s.cancel();
     }
@@ -2321,56 +2375,94 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
     _restartHideTimer();
     final ctrl = widget.controller;
     final proxy = ref.read(mediaProxyProvider);
+    final useDesktopDrawer = _isDesktop || widget.windowsSeriesPlayback;
+
+    Widget buildSheet(BuildContext ctx) => PlayerSettingsSheet(
+      isDesktopPanel: useDesktopDrawer,
+      initial: PlayerSettingsData(
+        playbackSpeed: ctrl.rate,
+        aspectMode: ctrl.aspectMode,
+        skipIntroSec: ctrl.skipIntroSec,
+        skipOutroSec: ctrl.skipOutroSec,
+        loopPlay: ctrl.loopPlay,
+        autoPlayNext: ctrl.autoPlayNext,
+        sleepTimer: ctrl.sleepPreset,
+        sleepRemaining: ctrl.sleepRemaining,
+        danmakuEnabled: ctrl.danmakuEnabled,
+        danmakuOpacity: ctrl.danmakuOpacity,
+        danmakuFontSize: ctrl.danmakuFontSize,
+        danmakuAreaRatio: ctrl.danmakuAreaRatio,
+        hasDanmaku: ctrl.danmakuItems.isNotEmpty,
+        availableStreams: ctrl.availableStreams,
+        selectedStreamIndex: ctrl.selectedStreamIndex,
+        selectedSubtitleIndex: ctrl.selectedSubtitleIndex,
+      ),
+      onSpeedChanged: ctrl.setRate,
+      onAspectChanged: ctrl.setAspectMode,
+      onSkipTimesChanged: ctrl.setSkipTimes,
+      onLoopChanged: ctrl.setLoopPlay,
+      onAutoNextChanged: ctrl.setAutoPlayNext,
+      onSleepTimerChanged: ctrl.setSleepTimer,
+      onDanmakuChanged: ({enabled, opacity, fontSize, areaRatio}) {
+        ctrl.updateDanmakuConfig(
+          enabled: enabled,
+          opacity: opacity,
+          fontSize: fontSize,
+          areaRatio: areaRatio,
+        );
+      },
+      onStreamSelected: (idx) => ctrl.switchQuality(idx, proxyServer: proxy),
+      onSubtitleSelected: ctrl.selectSubtitle,
+      onSaveSkipAsDefault: (intro, outro) {
+        ref.read(appSettingsProvider.notifier).updateSettings(
+              (s) => s.copyWith(
+                defaultSkipIntroSec: intro,
+                defaultSkipOutroSec: outro,
+              ),
+            );
+      },
+    );
+
+    if (useDesktopDrawer) {
+      showGeneralDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        barrierLabel: '关闭播放设置',
+        barrierColor: Colors.black.withValues(alpha: 0.45),
+        transitionDuration: const Duration(milliseconds: 200),
+        pageBuilder: (ctx, animation, secondaryAnimation) => Align(
+          alignment: Alignment.centerRight,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(0, 14, 14, 14),
+            child: SizedBox(
+              width: 360,
+              child: Material(
+                type: MaterialType.transparency,
+                child: buildSheet(ctx),
+              ),
+            ),
+          ),
+        ),
+        transitionBuilder: (ctx, animation, secondaryAnimation, child) {
+          final offset = Tween<Offset>(
+            begin: const Offset(0.18, 0),
+            end: Offset.zero,
+          ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic));
+          return FadeTransition(
+            opacity: animation,
+            child: SlideTransition(position: offset, child: child),
+          );
+        },
+      );
+      return;
+    }
 
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       constraints: const BoxConstraints(maxWidth: 560),
-      builder: (ctx) => PlayerSettingsSheet(
-        initial: PlayerSettingsData(
-          playbackSpeed: ctrl.rate,
-          aspectMode: ctrl.aspectMode,
-          skipIntroSec: ctrl.skipIntroSec,
-          skipOutroSec: ctrl.skipOutroSec,
-          loopPlay: ctrl.loopPlay,
-          autoPlayNext: ctrl.autoPlayNext,
-          sleepTimer: ctrl.sleepPreset,
-          sleepRemaining: ctrl.sleepRemaining,
-          danmakuEnabled: ctrl.danmakuEnabled,
-          danmakuOpacity: ctrl.danmakuOpacity,
-          danmakuFontSize: ctrl.danmakuFontSize,
-          danmakuAreaRatio: ctrl.danmakuAreaRatio,
-          hasDanmaku: ctrl.danmakuItems.isNotEmpty,
-          availableStreams: ctrl.availableStreams,
-          selectedStreamIndex: ctrl.selectedStreamIndex,
-          selectedSubtitleIndex: ctrl.selectedSubtitleIndex,
-        ),
-        onSpeedChanged: ctrl.setRate,
-        onAspectChanged: ctrl.setAspectMode,
-        onSkipTimesChanged: ctrl.setSkipTimes,
-        onLoopChanged: ctrl.setLoopPlay,
-        onAutoNextChanged: ctrl.setAutoPlayNext,
-        onSleepTimerChanged: ctrl.setSleepTimer,
-        onDanmakuChanged: ({enabled, opacity, fontSize, areaRatio}) {
-          ctrl.updateDanmakuConfig(
-            enabled: enabled,
-            opacity: opacity,
-            fontSize: fontSize,
-            areaRatio: areaRatio,
-          );
-        },
-        onStreamSelected: (idx) => ctrl.switchQuality(idx, proxyServer: proxy),
-        onSubtitleSelected: ctrl.selectSubtitle,
-        onSaveSkipAsDefault: (intro, outro) {
-          ref.read(appSettingsProvider.notifier).updateSettings(
-                (s) => s.copyWith(
-                  defaultSkipIntroSec: intro,
-                  defaultSkipOutroSec: outro,
-                ),
-              );
-        },
-      ),
+      builder: buildSheet,
     );
   }
 
@@ -3329,19 +3421,70 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                         ),
                     ],
                     const Spacer(),
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        minimumSize: const Size(44, 32),
-                      ),
-                      onPressed: _openSettingsSheet,
-                      child: Text(
-                        ctrl.rate == 1.0 ? '倍速' : '${ctrl.rate}x',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                    ),
-                    if (ctrl.availableStreams.length > 1)
+                    if (_isDesktop || widget.windowsSeriesPlayback)
+                      PopupMenuButton<double>(
+                        tooltip: '播放速度',
+                        color: const Color(0xF2181818),
+                        surfaceTintColor: Colors.transparent,
+                        offset: const Offset(0, -280),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          side: const BorderSide(color: Color(0x28FFFFFF)),
+                        ),
+                        onSelected: (rate) {
+                          ctrl.setRate(rate);
+                          _showToast('倍速 ${rate}x');
+                          _restartHideTimer();
+                        },
+                        itemBuilder: (_) => [
+                          for (final s in const [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0])
+                            PopupMenuItem<double>(
+                              value: s,
+                              height: 36,
+                              child: Row(
+                                children: [
+                                  SizedBox(
+                                    width: 18,
+                                    child: (ctrl.rate - s).abs() < 0.05
+                                        ? const Icon(
+                                            Icons.check_rounded,
+                                            size: 16,
+                                            color: AppTheme.netflixRed,
+                                          )
+                                        : null,
+                                  ),
+                                  Text(
+                                    '${s}x',
+                                    style: TextStyle(
+                                      color: (ctrl.rate - s).abs() < 0.05
+                                          ? Colors.white
+                                          : Colors.white70,
+                                      fontSize: 13,
+                                      fontWeight: (ctrl.rate - s).abs() < 0.05
+                                          ? FontWeight.w800
+                                          : FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          child: Text(
+                            ctrl.rate == 1.0 ? '倍速' : '${ctrl.rate}x',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      )
+                    else
                       TextButton(
                         style: TextButton.styleFrom(
                           foregroundColor: Colors.white,
@@ -3350,10 +3493,95 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                         ),
                         onPressed: _openSettingsSheet,
                         child: Text(
-                          ctrl.activeStream?.quality ?? '清晰度',
+                          ctrl.rate == 1.0 ? '倍速' : '${ctrl.rate}x',
                           style: const TextStyle(fontSize: 12),
                         ),
                       ),
+                    if (ctrl.availableStreams.length > 1)
+                      if (_isDesktop || widget.windowsSeriesPlayback)
+                        PopupMenuButton<int>(
+                          tooltip: '切换清晰度',
+                          color: const Color(0xF2181818),
+                          surfaceTintColor: Colors.transparent,
+                          offset: Offset(
+                            0,
+                            -(ctrl.availableStreams.length * 38.0 + 18.0)
+                                .clamp(100.0, 280.0),
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            side: const BorderSide(color: Color(0x28FFFFFF)),
+                          ),
+                          onSelected: (idx) {
+                            final proxy = ref.read(mediaProxyProvider);
+                            unawaited(
+                              ctrl.switchQuality(idx, proxyServer: proxy),
+                            );
+                            _restartHideTimer();
+                          },
+                          itemBuilder: (_) => [
+                            for (var i = 0; i < ctrl.availableStreams.length; i++)
+                              PopupMenuItem<int>(
+                                value: i,
+                                height: 36,
+                                child: Row(
+                                  children: [
+                                    SizedBox(
+                                      width: 18,
+                                      child: i == ctrl.selectedStreamIndex
+                                          ? const Icon(
+                                              Icons.check_rounded,
+                                              size: 16,
+                                              color: AppTheme.netflixRed,
+                                            )
+                                          : null,
+                                    ),
+                                    Text(
+                                      ctrl.availableStreams[i].quality ??
+                                          '线路 ${i + 1}',
+                                      style: TextStyle(
+                                        color: i == ctrl.selectedStreamIndex
+                                            ? Colors.white
+                                            : Colors.white70,
+                                        fontSize: 13,
+                                        fontWeight:
+                                            i == ctrl.selectedStreamIndex
+                                                ? FontWeight.w800
+                                                : FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            child: Text(
+                              ctrl.activeStream?.quality ?? '清晰度',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            minimumSize: const Size(44, 32),
+                          ),
+                          onPressed: _openSettingsSheet,
+                          child: Text(
+                            ctrl.activeStream?.quality ?? '清晰度',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
                     if ((widget.isFullscreen || widget.windowsSeriesPlayback) &&
                         widget.onOpenEpisodeDrawer != null)
                       TextButton(
