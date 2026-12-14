@@ -2989,14 +2989,19 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
             onEnter: (_) => _setHoveringControls(true),
             onExit: (_) => _setHoveringControls(false),
             child: Container(
-              padding: const EdgeInsets.fromLTRB(6, 4, 8, 12),
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0xB8000000), Color(0x00000000)],
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 30),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0.0, 0.55, 1.0],
+                  colors: [
+                    Color(0xE8000000),
+                    Color(0x94000000),
+                    Color(0x00000000),
+                  ],
+                ),
               ),
-            ),
             child: Row(
               children: [
                 if (widget.showBackButton)
@@ -3159,14 +3164,19 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
             onEnter: (_) => _setHoveringControls(true),
             onExit: (_) => _setHoveringControls(false),
             child: Container(
-              padding: const EdgeInsets.fromLTRB(10, 12, 10, 6),
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.bottomCenter,
-                end: Alignment.topCenter,
-                colors: [Color(0xC8000000), Color(0x00000000)],
+              padding: const EdgeInsets.fromLTRB(14, 38, 14, 10),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.bottomCenter,
+                  end: Alignment.topCenter,
+                  stops: [0.0, 0.58, 1.0],
+                  colors: [
+                    Color(0xEE000000),
+                    Color(0xA6000000),
+                    Color(0x00000000),
+                  ],
+                ),
               ),
-            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [

@@ -891,14 +891,23 @@ class _FloatingBackButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 38,
-      height: 38,
+      width: 40,
+      height: 40,
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: 0.56),
         shape: BoxShape.circle,
         border: Border.all(color: const Color(0x33FFFFFF)),
       ),
-      child: const BackButton(color: Colors.white),
+      alignment: Alignment.center,
+      child: BackButton(
+        color: Colors.white,
+        style: IconButton.styleFrom(
+          padding: EdgeInsets.zero,
+          minimumSize: const Size(40, 40),
+          fixedSize: const Size(40, 40),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+      ),
     );
   }
 }
