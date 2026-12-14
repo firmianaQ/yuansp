@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:ysp_engine/ysp_engine.dart';
 import 'package:ysp_protocol/ysp_protocol.dart';
 
+import '../../../app/theme/app_theme.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/downloads/download_models.dart';
 import '../../../core/downloads/media_cache_actions.dart';
@@ -21,6 +22,7 @@ import '../../../core/settings/app_settings.dart';
 import '../../../core/window/desktop_window_service.dart';
 import '../../../shared/widgets/episode_flow_chips.dart';
 import '../../../shared/widgets/media_cover_image.dart';
+import '../../../shared/widgets/series_design_system.dart';
 import '../../../shared/widgets/windows_series_navigation.dart';
 import '../application/windows_series.dart';
 import '../widgets/dlna_cast_sheet.dart';
@@ -76,6 +78,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
   bool _windowsReturning = false;
   int _windowsRetryPositionMs = 0;
   bool _windowsRetryExact = false;
+  int _windowsPanelRange = 0;
   bool get _windowsSeries => widget.args.windowsSeriesPlayback;
 
   String get _videoId =>
@@ -305,6 +308,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
         _routes = routes;
         _selectedRouteIndex = targetRouteIdx;
         _selectedEpisodeIndex = targetEpIdx;
+        _windowsPanelRange = targetEpIdx ~/ 50;
         _windowsNeedsEpisodeSelection = needsEpisodeSelection;
         _loading = false;
       });
@@ -394,6 +398,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
       _windowsNeedsEpisodeSelection = false;
       _selectedRouteIndex = routeIndex;
       _selectedEpisodeIndex = episodeIndex;
+      _windowsPanelRange = episodeIndex ~/ 50;
       _resolvingStream = true;
     });
     _syncWindowTitle();
@@ -609,41 +614,72 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
   Future<void> _openWindowsEpisodeDialog() async {
     final routeIndex = _selectedRouteIndex;
     final episodes = _routes[routeIndex].episodes;
+    const rangeSize = 50;
+    var dialogRange = (_selectedEpisodeIndex.clamp(0, math.max(0, episodes.length - 1))) ~/ rangeSize;
+
     final selected = await showDialog<int>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('选集 · 全部剧集'),
-        content: SizedBox(
-          width: 460,
-          height: 350,
-          child: episodes.isEmpty
-              ? const Center(child: Text('本线路没有剧集'))
-              : SingleChildScrollView(
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < episodes.length; i++)
-                        ListTile(
-                          autofocus: i == _selectedEpisodeIndex,
-                          selected: i == _selectedEpisodeIndex,
-                          leading: Icon(i == _selectedEpisodeIndex
-                              ? Icons.play_circle
-                              : Icons.play_circle_outline),
-                          title: Text(episodes[i].title),
-                          trailing: i == _selectedEpisodeIndex
-                              ? const Text('当前集')
-                              : null,
-                          onTap: () => Navigator.of(dialogContext).pop(i),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final start = dialogRange * rangeSize;
+          final end = math.min(start + rangeSize, episodes.length);
+          final visibleChips = [
+            for (var i = start; i < end; i++)
+              EpisodeChipData(
+                episodeId: episodes[i].id,
+                title: episodes[i].title,
+                isPlaying: i == _selectedEpisodeIndex,
+              ),
+          ];
+          return AlertDialog(
+            titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 10),
+            contentPadding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+            actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            title: Row(
+              children: [
+                const Text('选集 · 全部剧集'),
+                const SizedBox(width: 10),
+                AppMetaPill(label: '共 ${episodes.length} 集'),
+              ],
+            ),
+            content: SizedBox(
+              width: 560,
+              height: 400,
+              child: episodes.isEmpty
+                  ? const Center(child: Text('本线路没有剧集'))
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (episodes.length > rangeSize) ...[
+                          SeriesRangeBar(
+                            total: episodes.length,
+                            current: dialogRange,
+                            rangeSize: rangeSize,
+                            onChanged: (r) => setDialogState(() => dialogRange = r),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        Expanded(
+                          child: SingleChildScrollView(
+                            child: EpisodeFlowChips(
+                              episodes: visibleChips,
+                              minChipWidth: 88,
+                              onTap: (localIdx) =>
+                                  Navigator.of(dialogContext).pop(start + localIdx),
+                            ),
+                          ),
                         ),
-                    ],
-                  ),
-                ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('关闭'),
-          ),
-        ],
+                      ],
+                    ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('关闭'),
+              ),
+            ],
+          );
+        },
       ),
     );
     if (mounted && selected != null && selected != _selectedEpisodeIndex) {
@@ -902,18 +938,6 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
               height: math.min(box.maxWidth * 9 / 16, box.maxHeight * .68),
               child: _buildPlayerBox(showBackButton: true),
             ),
-            Material(
-              color: theme.colorScheme.surface,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                child: Wrap(
-                  spacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: _windowsPlaybackActions(),
-                ),
-              ),
-            ),
             Expanded(child: _buildDetailsBody(theme, isWide: false)),
           ],
         ),
@@ -1136,7 +1160,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
 
           const SizedBox(height: 14),
           if (!isWide) ...[
-            _buildActionBar(theme, includeSeriesActions: !_windowsSeries),
+            _buildActionBar(theme),
             const SizedBox(height: 16),
             _buildRoutesAndEpisodesSection(theme, isCompactDrawer: false),
             const SizedBox(height: 16),
@@ -1338,41 +1362,65 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
   List<Widget> _windowsPlaybackActions() {
     final legacyKeys =
         ref.read(appSettingsProvider).value?.windowsSeriesLegacyKeys ?? false;
+    final theme = Theme.of(context);
+    final appColors = context.appColors;
     return [
-      FilledButton.tonalIcon(
-        key: const ValueKey('series-episode-picker'),
-        onPressed: _routes.isEmpty ? null : _openAllEpisodesModal,
-        icon: const Icon(Icons.list_rounded),
-        label: const Text('选集'),
-      ),
-      if (_hasNextEpisode)
-        FilledButton.tonalIcon(
-          key: const ValueKey('series-next'),
-          onPressed: _windowsChangingEpisode ? null : _playNextEpisode,
-          icon: const Icon(Icons.skip_next_rounded),
-          label: const Text('下一集'),
-        ),
       ListenableBuilder(
         listenable: _playerController,
-        builder: (context, _) => FilterChip(
-          label: const Text('自动播放下一集'),
-          selected: _playerController.autoPlayNext,
-          onSelected: (value) {
-            _playerController.setAutoPlayNext(value);
-            unawaited(ref.read(appSettingsProvider.notifier)
-                .updateSettings((settings) => settings.copyWith(autoPlayNext: value)));
-          },
-        ),
+        builder: (context, _) {
+          final enabled = _playerController.autoPlayNext;
+          return FilterChip(
+            visualDensity: VisualDensity.compact,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            backgroundColor: appColors.mutedSurface,
+            selectedColor: theme.colorScheme.secondaryContainer,
+            checkmarkColor: theme.colorScheme.onSecondaryContainer,
+            side: BorderSide(
+              color: enabled ? theme.colorScheme.primary : appColors.cardBorder,
+              width: enabled ? 1.0 : 0.8,
+            ),
+            labelStyle: TextStyle(
+              color: theme.colorScheme.onSurface,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+            ),
+            label: const Text('自动播放下一集'),
+            selected: enabled,
+            onSelected: (value) {
+              _playerController.setAutoPlayNext(value);
+              unawaited(
+                ref
+                    .read(appSettingsProvider.notifier)
+                    .updateSettings(
+                      (settings) => settings.copyWith(autoPlayNext: value),
+                    ),
+              );
+            },
+          );
+        },
       ),
       if (!legacyKeys)
-        const Tooltip(
+        Tooltip(
           message: '画布：空格/Enter 播放或暂停；方向键跳转十秒/调音量；M 静音；F 全屏；Esc 退出全屏。Alt+← 返回。',
-          child: Icon(Icons.keyboard_outlined),
+          child: Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: appColors.mutedSurface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: appColors.cardBorder, width: 0.8),
+            ),
+            child: Icon(
+              Icons.keyboard_outlined,
+              size: 16,
+              color: appColors.subtleText,
+            ),
+          ),
         ),
     ];
   }
 
-  Widget _buildActionBar(ThemeData theme, {bool includeSeriesActions = true}) {
+  Widget _buildActionBar(ThemeData theme) {
     final originUrl = _detail?.originUrl;
     return StreamBuilder<bool>(
       stream: _db.watchIsFavorite(widget.args.source.id, _videoId),
@@ -1382,9 +1430,8 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
         return Wrap(
           spacing: 8,
           runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            if (_windowsSeries && includeSeriesActions)
-              ..._windowsPlaybackActions(),
             FilledButton.tonalIcon(
               onPressed: _toggleFavorite,
               icon: Icon(
@@ -1394,6 +1441,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
               ),
               label: Text(isFav ? '已收藏' : '追剧收藏'),
             ),
+            if (_windowsSeries) ..._windowsPlaybackActions(),
             if (widget.args.item?.canDownload ?? true) ...[
               OutlinedButton.icon(
                 onPressed: _routes.isEmpty ? null : _cacheWholeSeries,
@@ -1406,11 +1454,12 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
                 label: const Text('选集缓存'),
               ),
             ],
-            OutlinedButton.icon(
-              onPressed: _openCastDialog,
-              icon: const Icon(Icons.cast_rounded, size: 18),
-              label: const Text('投屏'),
-            ),
+            if (!_windowsSeries)
+              OutlinedButton.icon(
+                onPressed: _openCastDialog,
+                icon: const Icon(Icons.cast_rounded, size: 18),
+                label: const Text('投屏'),
+              ),
             if (originUrl != null && originUrl.trim().isNotEmpty)
               PopupMenuButton<String>(
                 tooltip: '来源站点操作',
@@ -1549,7 +1598,7 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
                 size: 18,
               ),
             ),
-            if (!isCompactDrawer)
+            if (!isCompactDrawer && !_windowsSeries)
               TextButton.icon(
                 onPressed: _openAllEpisodesModal,
                 icon: const Icon(Icons.unfold_more_rounded, size: 16),
@@ -1559,15 +1608,40 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
         ),
         const SizedBox(height: 8),
 
+        if (_windowsSeries && eps.length > 50) ...[
+          SeriesRangeBar(
+            total: eps.length,
+            current: _windowsPanelRange.clamp(0, (eps.length - 1) ~/ 50),
+            onChanged: (r) => setState(() => _windowsPanelRange = r),
+          ),
+          const SizedBox(height: 10),
+        ],
+
         // 统一采用自适应宽度流布局标签展现剧集，避免固定宽度折叠截断
-        EpisodeFlowChips(
-          episodes: chipItems,
-          onTap: (idx) {
-            final realIdx =
-                _reverseEpisodeOrder ? (eps.length - 1 - idx) : idx;
-            _playEpisode(
-              routeIndex: _selectedRouteIndex,
-              episodeIndex: realIdx,
+        Builder(
+          builder: (context) {
+            final useRange = _windowsSeries && eps.length > 50;
+            final safeRange = useRange
+                ? _windowsPanelRange.clamp(0, (eps.length - 1) ~/ 50)
+                : 0;
+            final start = useRange ? safeRange * 50 : 0;
+            final end = useRange
+                ? math.min(start + 50, chipItems.length)
+                : chipItems.length;
+            final visibleChips = useRange
+                ? chipItems.sublist(start, end)
+                : chipItems;
+            return EpisodeFlowChips(
+              episodes: visibleChips,
+              onTap: (idx) {
+                final listIdx = start + idx;
+                final realIdx =
+                    _reverseEpisodeOrder ? (eps.length - 1 - listIdx) : listIdx;
+                _playEpisode(
+                  routeIndex: _selectedRouteIndex,
+                  episodeIndex: realIdx,
+                );
+              },
             );
           },
         ),

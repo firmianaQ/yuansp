@@ -1298,6 +1298,12 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
         }
       }
     }
+    if (widget.windowsSeriesPlayback && widget.subtitle != oldWidget.subtitle) {
+      if (!_controlsVisible) {
+        _controlsVisible = true;
+      }
+      _restartHideTimer();
+    }
   }
 
   @override
@@ -1379,11 +1385,14 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
     });
   }
 
-  void _restartHideTimer({Duration delay = const Duration(milliseconds: 3500)}) {
+  void _restartHideTimer({Duration delay = const Duration(milliseconds: 4500)}) {
     _hideTimer?.cancel();
-    if (!_controlsVisible || _isHoveringControls || _isDraggingSlider ||
+    if (!_controlsVisible ||
+        _isHoveringControls ||
+        _isDraggingSlider ||
         _seriesControlFocused ||
-        (widget.windowsSeriesPlayback && !widget.isFullscreen)) {
+        !widget.controller.playing ||
+        widget.controller.position <= Duration.zero) {
       return;
     }
     _hideTimer = Timer(delay, () {
@@ -3226,6 +3235,7 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                     if (widget.hasNextEpisode && widget.onNextEpisode != null)
                       if (widget.windowsSeriesPlayback && boxW >= 630)
                         TextButton.icon(
+                          key: const ValueKey('series-next'),
                           style: TextButton.styleFrom(foregroundColor: Colors.white),
                           onPressed: widget.onNextEpisode,
                           icon: const Icon(Icons.skip_next_rounded),
@@ -3233,6 +3243,9 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                         )
                       else
                         IconButton(
+                          key: widget.windowsSeriesPlayback
+                              ? const ValueKey('series-next')
+                              : null,
                           tooltip: '下一集',
                           color: Colors.white,
                           onPressed: widget.onNextEpisode,
@@ -3323,6 +3336,9 @@ class _YspPlayerSurfaceState extends ConsumerState<YspPlayerSurface> {
                     if ((widget.isFullscreen || widget.windowsSeriesPlayback) &&
                         widget.onOpenEpisodeDrawer != null)
                       TextButton(
+                        key: widget.windowsSeriesPlayback
+                            ? const ValueKey('series-episode-picker')
+                            : null,
                         style: TextButton.styleFrom(
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(horizontal: 8),

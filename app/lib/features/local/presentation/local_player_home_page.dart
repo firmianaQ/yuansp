@@ -18,6 +18,7 @@ import '../../../core/providers/app_providers.dart';
 import '../../../core/storage/device_storage_service.dart';
 import '../../../shared/widgets/media_cache_badge.dart';
 import '../../../shared/widgets/media_cover_image.dart';
+import '../../../shared/widgets/series_design_system.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../../shared/widgets/windows_series_navigation.dart';
 import '../../player/application/windows_series.dart';
@@ -1122,47 +1123,65 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
       (row) => '${row.source.id}::${row.item.id}' == id,
     ));
     if (rows.isEmpty) return const SizedBox.shrink();
+
+    final theme = Theme.of(context);
+    final appColors = context.appColors;
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+      padding: const EdgeInsets.fromLTRB(0, 8, 0, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('继续观看', style: Theme.of(context).textTheme.titleLarge),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                Text(
+                  '继续观看',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                AppMetaPill(label: '${rows.length}'),
+              ],
+            ),
+          ),
           const SizedBox(height: 10),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              for (final row in rows)
-                SizedBox(
+          SizedBox(
+            height: 92,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              itemCount: rows.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (context, index) {
+                final row = rows[index];
+                final durationMs = row.record.durationMs;
+                final progress = durationMs > 0
+                    ? (row.record.positionMs / durationMs).clamp(0.06, 1.0)
+                    : 0.28;
+                final resumeLabel =
+                    '继续看 ${row.record.episodeTitle.isEmpty ? '上次剧集' : row.record.episodeTitle} · ${seriesPositionLabel(row.record.positionMs)}';
+                return SizedBox(
                   key: ValueKey('series-resume-${row.record.id}'),
-                  width: 242,
-                  child: Card(
+                  width: 288,
+                  child: Material(
+                    color: theme.cardTheme.color ?? theme.colorScheme.surfaceContainerLowest,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: BorderSide(color: appColors.cardBorder, width: 0.9),
+                    ),
                     clipBehavior: Clip.antiAlias,
-                    child: ListTile(
+                    child: InkWell(
                       key: _seriesCardAnchors.putIfAbsent(
-                        '${row.source.id}::${row.item.id}', () => GlobalKey(),
+                        '${row.source.id}::${row.item.id}',
+                        () => GlobalKey(),
                       ),
-                      leading: MediaCoverImage(
-                        resource: row.item.cover ??
-                            MediaCoverImage.decodeFlexible(row.record.coverUrl),
-                        width: 42,
-                        height: 42,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      title: Text(
-                        row.record.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        '继续看 ${row.record.episodeTitle.isEmpty ? '上次剧集' : row.record.episodeTitle} · ${seriesPositionLabel(row.record.positionMs)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: const Icon(Icons.play_circle_outline),
                       onTap: () async {
-                        final anchor = _seriesCardAnchors['${row.source.id}::${row.item.id}'];
+                        final anchor =
+                            _seriesCardAnchors['${row.source.id}::${row.item.id}'];
                         await context.push(
                           AppRoutePaths.detail,
                           extra: DetailRouteArgs(
@@ -1180,10 +1199,97 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
                           await Scrollable.ensureVisible(card);
                         }
                       },
+                      child: Column(
+                        children: [
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(10, 8, 12, 7),
+                              child: Row(
+                                children: [
+                                  SizedBox(
+                                    width: 52,
+                                    height: 72,
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        MediaCoverImage(
+                                          resource: row.item.cover ??
+                                              MediaCoverImage.decodeFlexible(
+                                                row.record.coverUrl,
+                                              ),
+                                          width: 52,
+                                          height: 72,
+                                          borderRadius: BorderRadius.circular(8),
+                                        ),
+                                        DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            borderRadius: BorderRadius.circular(8),
+                                            color: Colors.black.withValues(alpha: 0.24),
+                                          ),
+                                          child: const Center(
+                                            child: Icon(
+                                              Icons.play_arrow_rounded,
+                                              color: Colors.white,
+                                              size: 22,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          row.record.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.titleSmall?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                            height: 1.25,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 5),
+                                        Text(
+                                          resumeLabel,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.bodySmall?.copyWith(
+                                            color: appColors.subtleText,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            height: 3,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                ColoredBox(color: appColors.mutedSurface),
+                                FractionallySizedBox(
+                                  alignment: Alignment.centerLeft,
+                                  widthFactor: progress,
+                                  child: ColoredBox(color: appColors.accentRed),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-            ],
+                );
+              },
+            ),
           ),
         ],
       ),

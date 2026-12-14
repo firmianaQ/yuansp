@@ -1,5 +1,8 @@
+import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
+import 'package:drift/drift.dart' as drift;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +13,7 @@ import '../../../core/database/app_database.dart';
 import '../../../core/navigation/app_routes.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../shared/widgets/media_cover_image.dart';
+import '../../../shared/widgets/series_design_system.dart';
 import '../../../shared/widgets/windows_series_navigation.dart';
 import '../application/windows_series.dart';
 
@@ -40,6 +44,12 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
     _rangeSize,
     (i) => FocusNode(debugLabel: 'Windows series cell $i'),
   );
+
+  String get _canonicalVideoId {
+    final detailId = _detail?.id ?? '';
+    if (detailId.isNotEmpty) return detailId;
+    return widget.args.item?.id ?? widget.args.target.id;
+  }
 
   FocusNode _focusForEpisode(int index) => _episodeFocus[index % _rangeSize];
 
@@ -110,6 +120,41 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
     } catch (_) {
       if (mounted) setState(() => _error = '暂时无法加载剧集详情。');
     }
+  }
+
+  Future<void> _toggleFavorite() async {
+    final db = ref.read(appDatabaseProvider);
+    final sourceId = widget.args.source.id;
+    final videoId = _canonicalVideoId;
+    final detail = _detail;
+    final title = detail?.title ?? widget.args.item?.title ?? '剧集详情';
+    final cover = detail?.cover ?? widget.args.item?.cover;
+    final itemPayload =
+        widget.args.item ??
+        MediaItem(
+          id: videoId,
+          sourceId: sourceId,
+          title: title,
+          cover: cover,
+          score: detail?.score,
+          subtitle: detail?.remarks,
+          detailTarget: widget.args.target,
+        );
+    await db.toggleFavorite(
+      FavoritesCompanion(
+        id: drift.Value('$sourceId::$videoId'),
+        sourceId: drift.Value(sourceId),
+        videoId: drift.Value(videoId),
+        title: drift.Value(title),
+        coverUrl: drift.Value(MediaCoverImage.encodeResource(cover)),
+        subtitle: drift.Value(detail?.remarks ?? widget.args.item?.subtitle),
+        score: drift.Value(detail?.score ?? widget.args.item?.score),
+        isShortVideo: const drift.Value(false),
+        pinned: const drift.Value(false),
+        extraJson: drift.Value(jsonEncode(itemPayload.toJson())),
+        createdAt: drift.Value(DateTime.now()),
+      ),
+    );
   }
 
   Future<void> _play(int episodeIndex, FocusNode returnFocus) async {
@@ -205,52 +250,72 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
     final title = detail?.title ?? widget.args.item?.title ?? '剧集详情';
 
     final theme = Theme.of(context);
+    final appColors = context.appColors;
+    final db = ref.read(appDatabaseProvider);
+
     final heading = Row(
       children: [
         Flexible(
           child: Text(
             '选集 · 全部剧集',
-            style: theme.textTheme.titleMedium,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.2,
+            ),
             overflow: TextOverflow.ellipsis,
           ),
         ),
-        const SizedBox(width: 12),
-        Text('共 ${episodes.length} 集', style: theme.textTheme.bodySmall),
+        const SizedBox(width: 10),
+        AppMetaPill(label: '共 ${episodes.length} 集'),
         if (routes.length > 1) ...[
           const Spacer(),
-          SizedBox(
-            width: 190,
-            child: DropdownButtonFormField<int>(
-              key: ValueKey(_routeIndex),
-              initialValue: _routeIndex,
-              decoration: const InputDecoration(
-                labelText: '播放线路',
+          Container(
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: appColors.mutedSurface,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: appColors.cardBorder, width: 0.9),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<int>(
+                key: ValueKey(_routeIndex),
+                value: _routeIndex,
                 isDense: true,
-              ),
-              items: [
-                for (var i = 0; i < routes.length; i++)
-                  DropdownMenuItem(
-                    value: i,
-                    enabled: routes[i].episodes.isNotEmpty,
-                    child: Text(
-                      routes[i].name,
-                      overflow: TextOverflow.ellipsis,
+                borderRadius: BorderRadius.circular(14),
+                icon: Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 18,
+                  color: appColors.subtleText,
+                ),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurface,
+                  fontWeight: FontWeight.w600,
+                ),
+                items: [
+                  for (var i = 0; i < routes.length; i++)
+                    DropdownMenuItem(
+                      value: i,
+                      enabled: routes[i].episodes.isNotEmpty,
+                      child: Text(
+                        routes[i].name,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ),
-              ],
-              isExpanded: true,
-              onChanged: _opening
-                  ? null
-                  : (value) {
-                      if (value == null || value == _routeIndex) return;
-                      setState(() {
-                        _routeIndex = value;
-                        _selectedEpisode = matched?.routeIndex == value
-                            ? matched?.episodeIndex
-                            : null;
-                        _locate(_selectedEpisode);
-                      });
-                    },
+                ],
+                onChanged: _opening
+                    ? null
+                    : (value) {
+                        if (value == null || value == _routeIndex) return;
+                        setState(() {
+                          _routeIndex = value;
+                          _selectedEpisode = matched?.routeIndex == value
+                              ? matched?.episodeIndex
+                              : null;
+                          _locate(_selectedEpisode);
+                        });
+                      },
+              ),
             ),
           ),
         ],
@@ -266,7 +331,7 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
             onPressed: startIndex == null || _opening
                 ? null
                 : () => _play(startIndex, _playFocus),
-            icon: const Icon(Icons.play_arrow_rounded),
+            icon: const Icon(Icons.play_arrow_rounded, size: 20),
             label: Text(
               resumeHere ? '继续观看 · ${episodes[startIndex].title}' : '播放',
               maxLines: 1,
@@ -275,14 +340,14 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
           ),
         ),
         if (resumeHere) ...[
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Tooltip(
             message: '定位到${episodes[startIndex].title}',
-            child: TextButton.icon(
+            child: OutlinedButton.icon(
               onPressed: _opening
                   ? null
                   : () => setState(() => _locate(startIndex, focus: true)),
-              icon: const Icon(Icons.my_location, size: 18),
+              icon: const Icon(Icons.my_location_rounded, size: 16),
               label: Text(
                 '上次观看 · ${seriesPositionLabel(_history!.positionMs)}',
               ),
@@ -297,7 +362,55 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
       onFind: () => context.push(AppRoutePaths.search),
       onBack: () => Navigator.of(context).maybePop(),
       child: Scaffold(
-        appBar: AppBar(title: const Text('剧集详情')),
+        appBar: AppBar(
+          toolbarHeight: 50,
+          title: Text(
+            '剧集详情',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          actions: [
+            if (detail != null)
+              StreamBuilder<bool>(
+                stream: db.watchIsFavorite(
+                  widget.args.source.id,
+                  _canonicalVideoId,
+                ),
+                initialData: false,
+                builder: (context, snap) {
+                  final isFav = snap.data ?? false;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 14),
+                    child: OutlinedButton.icon(
+                      onPressed: _toggleFavorite,
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        minimumSize: const Size(0, 34),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                      icon: Icon(
+                        isFav
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                        size: 16,
+                        color: isFav ? appColors.accentRed : null,
+                      ),
+                      label: Text(
+                        isFav ? '已追剧' : '追剧收藏',
+                        style: const TextStyle(fontSize: 12.5),
+                      ),
+                    ),
+                  );
+                },
+              ),
+          ],
+        ),
         body: _error != null
             ? Center(
                 child: TextButton(onPressed: _load, child: Text(_error!)),
@@ -309,11 +422,11 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
                   final compact = constraints.maxHeight < 600;
                   final inset = compact ? 16.0 : 24.0;
                   final height = (constraints.maxHeight * .36).clamp(
-                    150.0,
-                    250.0,
+                    156.0,
+                    248.0,
                   );
                   return Padding(
-                    padding: EdgeInsets.fromLTRB(inset, 8, inset, 12),
+                    padding: EdgeInsets.fromLTRB(inset, 4, inset, 14),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -322,36 +435,58 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
                           title,
                           actions,
                           historyMissing,
+                          episodes.length,
                           height,
-                          inset,
+                          compact,
                         ),
-                        Divider(height: inset * 1.5),
-                        heading,
-                        if (episodes.length > _rangeSize)
-                          _RangeBar(
-                            total: episodes.length,
-                            current: _range,
-                            onChanged: (range) =>
-                                setState(() => _range = range),
-                          ),
-                        const SizedBox(height: 8),
+                        SizedBox(height: compact ? 12 : 16),
                         Expanded(
-                          child: episodes.isEmpty
-                              ? const Center(child: Text('没有可播放的剧集'))
-                              : NotificationListener<
-                                  SizeChangedLayoutNotification
-                                >(
-                                  onNotification: (_) {
-                                    if (selected != null &&
-                                        selected ~/ _rangeSize == _range) {
-                                      _locate(selected);
-                                    }
-                                    return false;
-                                  },
-                                  child: SizeChangedLayoutNotifier(
-                                    child: _episodeGrid(episodes, selected),
+                          child: AppSurfaceCard(
+                            padding: EdgeInsets.fromLTRB(
+                              compact ? 14 : 18,
+                              compact ? 12 : 14,
+                              compact ? 14 : 18,
+                              compact ? 10 : 14,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                heading,
+                                if (episodes.length > _rangeSize) ...[
+                                  const SizedBox(height: 10),
+                                  SeriesRangeBar(
+                                    total: episodes.length,
+                                    current: _range,
+                                    onChanged: (range) =>
+                                        setState(() => _range = range),
                                   ),
+                                ],
+                                const SizedBox(height: 10),
+                                Expanded(
+                                  child: episodes.isEmpty
+                                      ? const Center(child: Text('没有可播放的剧集'))
+                                      : NotificationListener<
+                                          SizeChangedLayoutNotification
+                                        >(
+                                          onNotification: (_) {
+                                            if (selected != null &&
+                                                selected ~/ _rangeSize ==
+                                                    _range) {
+                                              _locate(selected);
+                                            }
+                                            return false;
+                                          },
+                                          child: SizeChangedLayoutNotifier(
+                                            child: _episodeGrid(
+                                              episodes,
+                                              selected,
+                                            ),
+                                          ),
+                                        ),
                                 ),
+                              ],
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -367,65 +502,187 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
     String title,
     Widget actions,
     bool historyMissing,
+    int episodeCount,
     double height,
-    double gap,
+    bool compact,
   ) {
     final theme = Theme.of(context);
+    final appColors = context.appColors;
+    final isDark = theme.brightness == Brightness.dark;
+    final cardBg =
+        theme.cardTheme.color ?? theme.colorScheme.surfaceContainerLowest;
+    final cover = detail.cover ?? widget.args.item?.cover;
+    final pad = compact ? 14.0 : 18.0;
+    final posterHeight = (height - pad * 2).clamp(112.0, 212.0);
+    final posterWidth = posterHeight * 2 / 3;
+
+    final badges = <String>[
+      if (detail.year != null && detail.year!.trim().isNotEmpty)
+        detail.year!.trim(),
+      if (detail.region != null && detail.region!.trim().isNotEmpty)
+        detail.region!.trim(),
+      if (detail.remarks != null && detail.remarks!.trim().isNotEmpty)
+        detail.remarks!.trim(),
+    ];
+
     final metadata = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           title,
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style:
+              (compact
+                      ? theme.textTheme.titleLarge
+                      : theme.textTheme.headlineSmall)
+                  ?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.4,
+                    height: 1.2,
+                  ),
         ),
-        const SizedBox(height: 6),
-        Text(
-          '播放来源：${widget.args.source.name}',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: context.appColors.subtleText,
-          ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            AppMetaPill(label: '播放来源：${widget.args.source.name}'),
+            if (detail.score != null && detail.score!.trim().isNotEmpty)
+              AppMetaPill(
+                label: '★ ${detail.score!.trim()}',
+                highlight: true,
+              ),
+            for (final badge in badges) AppMetaPill(label: badge),
+            if (episodeCount > 0 &&
+                !badges.any((b) => b.contains('$episodeCount')))
+              AppMetaPill(label: '全 $episodeCount 集'),
+          ],
         ),
-        if (historyMissing)
+        if (historyMissing) ...[
+          const SizedBox(height: 8),
           Text(
             '上次观看的剧集已不可用，请手动选择。原进度未改动。',
-            style: TextStyle(color: theme.colorScheme.error),
+            style: TextStyle(
+              color: theme.colorScheme.error,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+            ),
           ),
+        ],
         if (detail.summary.trim().isNotEmpty) ...[
           const SizedBox(height: 10),
-          Text(
-            detail.summary,
-            style: theme.textTheme.bodyMedium?.copyWith(height: 1.55),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: Text(
+              detail.summary.trim(),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                height: 1.55,
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.78),
+              ),
+            ),
           ),
         ],
       ],
     );
+
     return SizedBox(
       height: height,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          MediaCoverImage(
-            resource: detail.cover ?? widget.args.item?.cover,
-            width: height * 2 / 3,
-            height: height,
-            borderRadius: BorderRadius.circular(12),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: cardBg,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: appColors.cardBorder, width: 0.9),
           ),
-          SizedBox(width: gap),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(primary: false, child: metadata),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Netflix-inspired ambient backdrop tint from the poster artwork.
+              if (cover != null && cover.url.isNotEmpty)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Opacity(
+                      opacity: isDark ? 0.22 : 0.10,
+                      child: ImageFiltered(
+                        imageFilter: ImageFilter.blur(sigmaX: 38, sigmaY: 38),
+                        child: MediaCoverImage(
+                          resource: cover,
+                          fit: BoxFit.cover,
+                          borderRadius: BorderRadius.zero,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-                const SizedBox(height: 8),
-                actions,
-              ],
-            ),
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        colors: [
+                          cardBg.withValues(alpha: isDark ? 0.72 : 0.88),
+                          cardBg.withValues(alpha: isDark ? 0.56 : 0.76),
+                          cardBg.withValues(alpha: isDark ? 0.42 : 0.62),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: EdgeInsets.all(pad),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(
+                                alpha: isDark ? 0.45 : 0.16,
+                              ),
+                              blurRadius: 20,
+                              offset: const Offset(0, 8),
+                            ),
+                          ],
+                        ),
+                        child: MediaCoverImage(
+                          resource: cover,
+                          width: posterWidth,
+                          height: posterHeight,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: compact ? 16 : 22),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: SingleChildScrollView(
+                              primary: false,
+                              child: metadata,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          actions,
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -434,10 +691,11 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
     final start = _range * _rangeSize;
     final end = math.min(start + _rangeSize, episodes.length);
     final colors = Theme.of(context).colorScheme;
+    final appColors = context.appColors;
     return LayoutBuilder(
       builder: (context, constraints) {
         const gap = 10.0;
-        final extent = MediaQuery.textScalerOf(context).scale(112);
+        final extent = MediaQuery.textScalerOf(context).scale(128);
         final columns = math.max(1, (constraints.maxWidth / extent).floor());
         final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
         // Only one bounded group is mounted. Keeping its cells alive lets Tab,
@@ -457,8 +715,16 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
                     child: Material(
                       color: selected == i
                           ? colors.primary
-                          : context.appColors.mutedSurface,
-                      borderRadius: BorderRadius.circular(12),
+                          : appColors.mutedSurface,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: BorderSide(
+                          color: selected == i
+                              ? colors.primary
+                              : appColors.cardBorder,
+                          width: selected == i ? 1.1 : 0.85,
+                        ),
+                      ),
                       clipBehavior: Clip.antiAlias,
                       child: ListTile(
                         key: ValueKey('series-episode-${episodes[i].id}-$i'),
@@ -466,14 +732,21 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
                         selected: i == selected,
                         selectedColor: colors.onPrimary,
                         dense: true,
+                        visualDensity: const VisualDensity(vertical: -2),
                         contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 8,
+                          horizontal: 10,
                         ),
                         title: Text(
                           episodes[i].title,
                           textAlign: TextAlign.center,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: i == selected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
                         ),
                         onTap: _opening
                             ? null
@@ -484,92 +757,6 @@ class _WindowsSeriesPageState extends ConsumerState<WindowsSeriesPage> {
                 ),
             ],
           ),
-        );
-      },
-    );
-  }
-}
-
-class _RangeBar extends StatelessWidget {
-  const _RangeBar({
-    required this.total,
-    required this.current,
-    required this.onChanged,
-  });
-
-  final int total;
-  final int current;
-  final ValueChanged<int> onChanged;
-
-  String _label(int i) {
-    final first = i * _rangeSize + 1;
-    final last = math.min(first + _rangeSize - 1, total);
-    return first == last ? '$first' : '$first–$last';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final count = (total + _rangeSize - 1) ~/ _rangeSize;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // A large range count must never push the episode grid off the screen.
-        final width = MediaQuery.textScalerOf(context).scale(100);
-        if (count * width > constraints.maxWidth) {
-          return Row(
-            children: [
-              IconButton(
-                tooltip: '上一段',
-                icon: const Icon(Icons.chevron_left),
-                onPressed: current == 0 ? null : () => onChanged(current - 1),
-              ),
-              DropdownButton<int>(
-                value: current,
-                items: [
-                  for (var i = 0; i < count; i++)
-                    DropdownMenuItem(value: i, child: Text(_label(i))),
-                ],
-                onChanged: (value) {
-                  if (value != null) onChanged(value);
-                },
-              ),
-              IconButton(
-                tooltip: '下一段',
-                icon: const Icon(Icons.chevron_right),
-                onPressed: current == count - 1
-                    ? null
-                    : () => onChanged(current + 1),
-              ),
-            ],
-          );
-        }
-        return Row(
-          children: [
-            for (var i = 0; i < count; i++)
-              SizedBox(
-                width: width,
-                child: Semantics(
-                  selected: current == i,
-                  child: TextButton(
-                    onPressed: () => onChanged(i),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      backgroundColor: i == current
-                          ? context.appColors.mutedSurface
-                          : null,
-                      textStyle: TextStyle(
-                        fontWeight: i == current
-                            ? FontWeight.w700
-                            : FontWeight.w400,
-                      ),
-                    ),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(_label(i)),
-                    ),
-                  ),
-                ),
-              ),
-          ],
         );
       },
     );
