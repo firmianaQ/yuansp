@@ -6,6 +6,8 @@ on:
     branches: [ main ]
     paths:
       - 'web/**'
+      - 'design/**'
+      - 'scripts/sync_design_tokens.mjs'
       - 'docs/**'
       - 'app/README.md'
       - '.github/workflows/pages.yml'
