@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>猿视频</string>
+	<string>影曜</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>猿视频</string>
+	<string>影曜</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -41,7 +41,7 @@
 	</dict>
 	<!-- 局域网 DLNA 投屏设备发现说明 -->
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>猿视频需要使用局域网权限来发现并连接附近支持 DLNA 投屏的电视或机顶盒设备</string>
+	<string>影曜 KINOX 需要使用局域网权限来发现并连接附近支持 DLNA 投屏的电视或机顶盒设备</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

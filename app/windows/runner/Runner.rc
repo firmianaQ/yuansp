@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "io.github.yuansp" "\0"
-            VALUE "FileDescription", "yuansp_app" "\0"
+            VALUE "CompanyName", "KINOX Open Source" "\0"
+            VALUE "FileDescription", "KINOX Cinema Player" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "yuansp_app" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 io.github.yuansp. All rights reserved." "\0"
+            VALUE "InternalName", "kinox" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 KINOX Contributors. All rights reserved." "\0"
             VALUE "OriginalFilename", "yuansp_app.exe" "\0"
-            VALUE "ProductName", "yuansp_app" "\0"
+            VALUE "ProductName", "KINOX" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

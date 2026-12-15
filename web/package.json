@@ -1,12 +1,14 @@
 {
-  "name": "yuansp-web",
+  "name": "kinox-web",
   "private": true,
-  "version": "2.0.0",
-  "description": "猿视频（YuanSP）官网、使用指南与 YSP-v2 源工坊",
+  "version": "4.0.0",
+  "description": "KINOX（影曜）官网、使用指南与 YSP-v2 源工坊",
   "type": "module",
   "scripts": {
+    "tokens:sync": "node ../scripts/sync_design_tokens.mjs",
+    "tokens:check": "node ../scripts/sync_design_tokens.mjs --check",
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "npm run tokens:check && tsc --noEmit && vite build",
     "preview": "vite preview"
   },
   "devDependencies": {

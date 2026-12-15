@@ -1,10 +1,10 @@
 {
-  "name": "猿视频（YuanSP）",
-  "short_name": "猿视频",
+  "name": "影曜（KINOX）",
+  "short_name": "KINOX",
   "start_url": "./",
   "display": "standalone",
-  "theme_color": "#f8faf8",
-  "background_color": "#f8faf8",
+  "theme_color": "#141414",
+  "background_color": "#141414",
   "icons": [
     {
       "src": "./icons/icon-192.png",

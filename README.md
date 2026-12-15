@@ -1,8 +1,12 @@
-# 猿视频 · YuanSP
+<p align="center">
+  <img src="design/logo/kinox_logo_1024.png" width="96" height="96" alt="KINOX Logo" style="border-radius: 20px;" />
+</p>
+
+# KINOX · 影曜
 
 [![CI & Build](https://github.com/firmianaQ/yuansp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/firmianaQ/yuansp/actions/workflows/ci.yml) [![MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-猿视频是一个 Flutter 视频播放器，支持 Windows、Android、iOS（含 iPad）和 macOS。你可以播放本机文件、连接个人媒体库，或在同一局域网内用手机浏览器访问电脑上的猿视频，搜索、选集和续播。
+**KINOX（影曜）** 是一款以 **Obsidian Cinema（黑曜影院）** 视觉为核心的开源跨端个人视频播放器（独立演进自 YuanSP，完全向后兼容既有本地片库、观看记录与 `ysp-v2` 扩展源协议），支持 Windows、Android、iOS（含 iPad）和 macOS。你可以播放本机片库、连接个人 NAS / Emby / Jellyfin / Plex 媒体库，或在同一局域网内用手机浏览器访问电脑上的 **KINOX 局域网影院** 搜索、选集和续播。
 
 [项目网站](https://firmianaq.github.io/yuansp/) · [使用指南](docs/USER_GUIDE.md) · [文档目录](docs/README.md) · [构建与发布](docs/MULTIPLATFORM_BUILD.md) · [反馈问题](https://github.com/firmianaQ/yuansp/issues)
 
@@ -24,7 +28,7 @@
 - **播放本地影片**　切换到「本地」，打开右上角 `···`，选择「设置扫描目录」或「添加单个视频文件」。
 - **连接个人媒体库**　打开 `···` →「视频源」，选择 WebDAV、Emby、Jellyfin、Plex 等入口，按提示填写自己的服务器信息。
 - **在手机上选集**　电脑端打开 `···` →「设置」，查看「局域网 Web 控制台地址」，用同一网络内的浏览器访问。请只在可信网络中开启共享。
-- **找回隐藏的视频源**　长按首页「猿视频」或视频源页的「视频源」标题。永久恢复请在对应卡片的菜单里点「取消隐藏」。
+- **找回隐藏的视频源**　长按首页「KINOX / 影曜」或视频源页的「视频源」标题。永久恢复请在对应卡片的菜单里点「取消隐藏」。
 
 更多操作见[本地扫描、收藏与快捷键](docs/USER_GUIDE.md)。编写自有媒体源可从[源开发教程](docs/SOURCE_AUTHORING.md)或 [AI 写源工具](skills/yuansp-source-authoring/README.md)开始。
 
@@ -37,6 +41,8 @@ cd app
 flutter pub get
 flutter run
 ```
+
+全局视觉令牌单一事实来源位于 `design/tokens.json`，修改后运行 `node scripts/sync_design_tokens.mjs` 即可一键同步 Flutter 端、局域网控制台与官网样式变量。
 
 [客户端开发](app/README.md)介绍代码入口和测试方法。[系统架构](docs/ARCHITECTURE.md)说明播放器、执行引擎、代理和本地数据库之间的关系。静态网站和源仓库的维护方式见[分发指南](docs/GITHUB_DISTRIBUTION.md)。
 

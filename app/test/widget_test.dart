@@ -132,7 +132,7 @@ void main() {
       expect(find.byType(NavigationRail), findsNothing);
 
       // 验证顶部标题、来源切换胶囊（含「添加」）与本地视频
-      expect(find.text('猿视频'), findsOneWidget);
+      expect(find.text('影曜'), findsOneWidget);
       expect(find.text('本地'), findsOneWidget);
       expect(find.text('添加'), findsOneWidget);
       expect(find.text('导入'), findsNothing);
@@ -227,7 +227,7 @@ void main() {
 
       expect(find.byType(NavigationRail), findsNothing);
       expect(find.byType(NavigationBar), findsNothing);
-      expect(find.text('猿视频'), findsOneWidget);
+      expect(find.text('影曜'), findsOneWidget);
       expect(find.text('sample_clip'), findsOneWidget);
 
       await cleanupTreeAndDb(tester, db, tempRoot);
