@@ -344,9 +344,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: app/build/windows/x64
-          key: windows-cmake-${{ env.MODE }}-${{ steps.flutter.outputs.VERSION }}-${{ hashFiles('app/pubspec.yaml', 'app/pubspec.lock', 'app/windows/**') }}
+          key: windows-cmake-kinox-${{ env.MODE }}-${{ steps.flutter.outputs.VERSION }}-${{ hashFiles('app/pubspec.yaml', 'app/pubspec.lock', 'app/windows/**') }}
           restore-keys: |
-            windows-cmake-${{ env.MODE }}-${{ steps.flutter.outputs.VERSION }}-
+            windows-cmake-kinox-${{ env.MODE }}-${{ steps.flutter.outputs.VERSION }}-
 
       - run: flutter pub get
 
@@ -363,16 +363,16 @@ jobs:
         shell: pwsh
         run: |
           $folder = if ($env:MODE -eq 'debug') { 'Debug' } else { 'Release' }
-          $exe = (Resolve-Path "build/windows/x64/runner/$folder/yuansp_app.exe").Path
+          $exe = (Resolve-Path "build/windows/x64/runner/$folder/kinox.exe").Path
           $app = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
           try {
             $deadline = [DateTime]::UtcNow.AddSeconds(25)
             do {
               Start-Sleep -Milliseconds 250
               $app.Refresh()
-              if ($app.HasExited) { throw "YuanSP exited before showing its window (code $($app.ExitCode))" }
+              if ($app.HasExited) { throw "KINOX exited before showing its window (code $($app.ExitCode))" }
             } while ($app.MainWindowHandle -eq 0 -and [DateTime]::UtcNow -lt $deadline)
-            if ($app.MainWindowHandle -eq 0) { throw "YuanSP did not show its window" }
+            if ($app.MainWindowHandle -eq 0) { throw "KINOX did not show its window" }
           } finally {
             if (!$app.HasExited) {
               if (!$app.CloseMainWindow() -or !$app.WaitForExit(5000)) {
@@ -386,7 +386,7 @@ jobs:
         shell: pwsh
         run: |
           $folder = if ($env:MODE -eq 'debug') { 'Debug' } else { 'Release' }
-          $zipName = "yuansp-windows-x64-$env:MODE.zip"
+          $zipName = "kinox-windows-x64-$env:MODE.zip"
           Compress-Archive -Path "build/windows/x64/runner/$folder/*" -DestinationPath $zipName -Force
           $hash = (Get-FileHash -Path $zipName -Algorithm SHA256).Hash.ToLower()
           "$hash  $zipName" | Set-Content SHA256SUMS.txt -Encoding ascii
@@ -395,9 +395,9 @@ jobs:
         if: matrix.platform == 'windows'
         uses: actions/upload-artifact@v7
         with:
-          name: yuansp-windows-x64-${{ env.MODE }}
+          name: kinox-windows-x64-${{ env.MODE }}
           path: |
-            app/yuansp-windows-x64-${{ env.MODE }}.zip
+            app/kinox-windows-x64-${{ env.MODE }}.zip
             app/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
@@ -406,7 +406,7 @@ jobs:
         if: matrix.platform == 'ios'
         run: |
           flutter build ios --"$MODE" --no-codesign
-          IPA_NAME="yuansp-ios-unsigned-${MODE}.ipa"
+          IPA_NAME="kinox-ios-unsigned-${MODE}.ipa"
           cd build/ios
           mkdir -p ipa/Payload
           cp -R iphoneos/Runner.app ipa/Payload/
@@ -417,23 +417,32 @@ jobs:
         if: matrix.platform == 'ios'
         uses: actions/upload-artifact@v7
         with:
-          name: yuansp-ios-unsigned-${{ env.MODE }}
+          name: kinox-ios-unsigned-${{ env.MODE }}
           path: |
-            app/build/ios/yuansp-ios-unsigned-${{ env.MODE }}.ipa
+            app/build/ios/kinox-ios-unsigned-${{ env.MODE }}.ipa
             app/build/ios/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
 
       - name: 构建 Android APK
         if: matrix.platform == 'android'
-        run: flutter build apk --"$MODE" --split-per-abi
+        run: |
+          flutter build apk --"$MODE" --split-per-abi
+          cd build/app/outputs/flutter-apk
+          for apk in app-*-"${MODE}".apk; do
+            [ -e "$apk" ] || continue
+            abi="${apk#app-}"
+            abi="${abi%-${MODE}.apk}"
+            mv "$apk" "kinox-android-${abi}.apk"
+          done
+          ls -la kinox-android-*.apk
 
       - name: 上传 Android APK
         if: matrix.platform == 'android'
         uses: actions/upload-artifact@v7
         with:
-          name: android-apks
-          path: app/build/app/outputs/flutter-apk/*.apk
+          name: kinox-android-apks
+          path: app/build/app/outputs/flutter-apk/kinox-android-*.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -444,14 +453,14 @@ jobs:
           folder=Release
           if [[ "$MODE" == debug ]]; then folder=Debug; fi
           cd "build/macos/Build/Products/$folder"
-          zip -qry "$GITHUB_WORKSPACE/app/yuansp-macos.zip" *.app
+          zip -qry "$GITHUB_WORKSPACE/app/kinox-macos.zip" *.app
 
       - name: 上传 macOS 应用包
         if: matrix.platform == 'macos'
         uses: actions/upload-artifact@v7
         with:
-          name: macos-bundle
-          path: app/yuansp-macos.zip
+          name: kinox-macos-bundle
+          path: app/kinox-macos.zip
           if-no-files-found: error
           retention-days: 14
 
@@ -472,9 +481,9 @@ jobs:
       - name: 保持发布附件名称并生成校验文件
         working-directory: artifacts
         run: |
-          mv yuansp-windows-x64-release/yuansp-windows-x64-release.zip yuansp-windows-x64.zip
-          mv yuansp-ios-unsigned-release/yuansp-ios-unsigned-release.ipa yuansp-ios-unsigned.ipa
-          mv macos-bundle/yuansp-macos.zip android-apks/*.apk .
+          mv kinox-windows-x64-release/kinox-windows-x64-release.zip kinox-windows-x64.zip
+          mv kinox-ios-unsigned-release/kinox-ios-unsigned-release.ipa kinox-ios-unsigned.ipa
+          mv kinox-macos-bundle/kinox-macos.zip kinox-android-apks/*.apk .
           sha256sum *.zip *.ipa *.apk > SHA256SUMS.txt
 
       - name: 发布四端构建包

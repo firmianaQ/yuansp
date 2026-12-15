@@ -71,8 +71,8 @@ node sources/tools/build_registry.mjs --check
 
 1. 在 **Run workflow** 中选择要发布的版本，勾选 `publish_release`，填写 `tag_name`（例如 `v3.1.0`）。新标签会指向此次构建的提交。已有标签必须指向同一提交。仅推送标签不会触发发布。
 2. 发版会自动执行全部检查，并使用 `release` 模式构建四个平台，覆盖手动选择的平台、模式和跳过检查选项。
-3. 四端都成功后，GitHub Release 会附带自动生成的变更说明、按 ABI 拆分的 Android APK、`yuansp-macos.zip`、`yuansp-windows-x64.zip`、`yuansp-ios-unsigned.ipa` 和 `SHA256SUMS.txt`。iOS 包需自行签名后安装。
+3. 四端都成功后，GitHub Release 会附带自动生成的变更说明、按 ABI 拆分的 `kinox-android-*.apk`、`kinox-macos.zip`、`kinox-windows-x64.zip`、`kinox-ios-unsigned.ipa` 和 `SHA256SUMS.txt`。iOS 包需自行签名后安装。
 
-下载后，在 PowerShell 中用 `Get-FileHash ./yuansp-windows-x64.zip -Algorithm SHA256` 与同一 Release 的 `SHA256SUMS.txt` 对照。若已下载所有附件，可在提供 GNU Coreutils 的终端中执行 `sha256sum -c SHA256SUMS.txt`。
+下载后，在 PowerShell 中用 `Get-FileHash ./kinox-windows-x64.zip -Algorithm SHA256` 与同一 Release 的 `SHA256SUMS.txt` 对照。若已下载所有附件，可在提供 GNU Coreutils 的终端中执行 `sha256sum -c SHA256SUMS.txt`。
 
 网站由单独的 [Deploy Pages](../.github/workflows/pages.yml) 工作流部署，触发条件见[分发指南](GITHUB_DISTRIBUTION.md#静态网站与-github-pages)。

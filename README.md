@@ -16,10 +16,10 @@
 
 | 平台 | 在 Artifacts 中找 | 安装或运行 |
 | --- | --- | --- |
-| Windows x64 | `yuansp-windows-x64-release` | 继续解压内层 ZIP，在完整目录中运行程序，保留 DLL 和 `data/` |
-| Android | `android-apks` | 按设备架构选择 APK，多数新手机使用 `arm64-v8a`。覆盖安装需要签名一致 |
-| iPhone / iPad | `yuansp-ios-unsigned-release` | IPA 未签名，需自行签名后安装。也可直接用 Safari 访问[局域网控制台](docs/USER_GUIDE.md#局域网控制台) |
-| macOS | `macos-bundle` | 解压内层 ZIP 得到应用包，分发前请自行处理签名与公证 |
+| Windows x64 | `kinox-windows-x64-release` | 继续解压内层 ZIP，在完整目录中运行 `kinox.exe`，保留 DLL 和 `data/` |
+| Android | `kinox-android-apks` | 按设备架构选择 `kinox-android-*.apk`，多数新手机使用 `arm64-v8a`。覆盖安装需要签名一致 |
+| iPhone / iPad | `kinox-ios-unsigned-release` | IPA 未签名，需自行签名后安装。也可直接用 Safari 访问[局域网控制台](docs/USER_GUIDE.md#局域网控制台) |
+| macOS | `kinox-macos-bundle` | 解压内层 ZIP 得到 `KINOX.app`，分发前请自行处理签名与公证 |
 
 推送客户端、核心包或构建工作流的改动到 `main` 时，默认打包 Windows 和 iOS。仓库维护者可在 **Run workflow** 中选择四个平台和构建模式，详见[工作流说明](docs/MULTIPLATFORM_BUILD.md#通过-github-actions-构建和发布)。
 

@@ -71,10 +71,10 @@ export function renderHomeView(): HTMLElement {
 }
 
 const platforms = [
-  ['desktop', 'Windows x64', 'yuansp-windows-x64.zip', 'yuansp-windows-x64-release', '解压后从完整目录启动程序，保留 DLL 和 data 文件夹。从 Actions 下载时，还需解压内层 ZIP。'],
-  ['phone', 'Android', 'APK（按架构选择）', 'android-apks', '多数新手机选择 arm64-v8a。覆盖安装需要新旧安装包的签名一致，卸载前请先导出备份。'],
-  ['phone', 'iPhone / iPad', 'yuansp-ios-unsigned.ipa', 'yuansp-ios-unsigned-release', 'IPA 未签名，需要自行签名后安装。同一局域网内，也可直接用 Safari 访问电脑上的控制台。'],
-  ['desktop', 'macOS', 'yuansp-macos.zip', 'macos-bundle', '解压 ZIP 取得应用包。从 Actions 下载时，继续解压内层 ZIP。分发前需自行处理签名和公证。'],
+  ['desktop', 'Windows x64', 'kinox-windows-x64.zip', 'kinox-windows-x64-release', '解压后从完整目录启动 kinox.exe，保留 DLL 和 data 文件夹。从 Actions 下载时，还需解压内层 ZIP。'],
+  ['phone', 'Android', 'kinox-android-*.apk（按架构选择）', 'kinox-android-apks', '多数新手机选择 arm64-v8a。覆盖安装需要新旧安装包的签名一致，卸载前请先导出备份。'],
+  ['phone', 'iPhone / iPad', 'kinox-ios-unsigned.ipa', 'kinox-ios-unsigned-release', 'IPA 未签名，需要自行签名后安装。同一局域网内，也可直接用 Safari 访问电脑上的控制台。'],
+  ['desktop', 'macOS', 'kinox-macos.zip', 'kinox-macos-bundle', '解压 ZIP 取得 KINOX.app。从 Actions 下载时，继续解压内层 ZIP。分发前需自行处理签名和公证。'],
 ] as const;
 
 export function renderDownloads(): HTMLElement {

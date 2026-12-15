@@ -13,13 +13,17 @@ import 'app/app.dart';
 import 'core/database/app_database.dart';
 import 'core/providers/app_providers.dart';
 import 'core/settings/app_settings.dart';
+import 'core/storage/legacy_windows_migration.dart';
 import 'core/window/desktop_window_service.dart';
 
-/// 猿视频应用主入口：完成媒体内核、桌面窗口、本地代理网关与持久化存储初始化。
+/// KINOX（影曜）应用主入口：完成媒体内核、桌面窗口、本地代理网关与持久化存储初始化。
 ///
 /// 应用启动后默认保持纯净的本地视频播放器状态，不预装或请求任何线上远端视频源。
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Windows 端从旧版 YuanSP 目录无感迁移偏好设置与窗口状态（必须在首次读取 SharedPreferences 前执行）
+  await migrateWindowsLegacyPreferences();
 
   // 初始化 libmpv 媒体播放内核
   try {
