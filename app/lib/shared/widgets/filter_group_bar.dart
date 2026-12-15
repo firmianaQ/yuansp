@@ -70,14 +70,18 @@ class FilterGroupBar extends StatelessWidget {
                       selectedFilters[group.key] ?? group.defaultValue;
                   final isSelected = activeValue == option.value;
 
+                  final isDark = theme.brightness == Brightness.dark;
+                  final radius = isDark ? 6.0 : 999.0;
                   return Center(
                     child: Material(
                       color: isSelected
-                          ? theme.colorScheme.primary.withValues(alpha: 0.14)
+                          ? (isDark
+                              ? AppTheme.netflixRed.withValues(alpha: 0.2)
+                              : theme.colorScheme.primary.withValues(alpha: 0.14))
                           : colors.mutedSurface,
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(radius),
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(999),
+                        borderRadius: BorderRadius.circular(radius),
                         onTap: () => onChanged(group.key, option.value),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
@@ -85,11 +89,13 @@ class FilterGroupBar extends StatelessWidget {
                             vertical: 5,
                           ),
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(999),
+                            borderRadius: BorderRadius.circular(radius),
                             border: Border.all(
                               color: isSelected
-                                  ? theme.colorScheme.primary
-                                      .withValues(alpha: 0.45)
+                                  ? (isDark
+                                      ? AppTheme.netflixRed
+                                      : theme.colorScheme.primary
+                                          .withValues(alpha: 0.45))
                                   : colors.cardBorder,
                             ),
                           ),
@@ -101,7 +107,9 @@ class FilterGroupBar extends StatelessWidget {
                                   ? FontWeight.w700
                                   : FontWeight.w500,
                               color: isSelected
-                                  ? theme.colorScheme.primary
+                                  ? (isDark
+                                      ? Colors.white
+                                      : theme.colorScheme.primary)
                                   : theme.colorScheme.onSurface,
                             ),
                           ),

@@ -199,7 +199,7 @@ export function renderLayoutPreviewView(): HTMLElement {
               <div class="preview-thumb" style="aspect-ratio:16/9;">
                 <img src="${escapeHtml(item.cover)}" alt="${escapeHtml(item.title)}" />
                 <div style="position:absolute;inset:0;background:linear-gradient(to top,rgba(7,10,17,0.86),transparent 55%);display:flex;flex-direction:column;justify-content:flex-end;padding:16px;color:#fff;">
-                  <span class="badge badge-primary" style="width:fit-content;margin-bottom:6px;background:#4F5BD5;color:#fff;">焦点推荐 · ${escapeHtml(item.badge)}</span>
+                  <span class="badge badge-primary" style="width:fit-content;margin-bottom:6px;background:var(--primary);color:var(--text-pure);">焦点推荐 · ${escapeHtml(item.badge)}</span>
                   <strong style="font-size:16px;">${escapeHtml(item.title)}</strong>
                   <span style="font-size:12px;opacity:0.85;">${escapeHtml(item.subtitle)}</span>
                 </div>

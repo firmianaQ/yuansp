@@ -846,10 +846,9 @@ class _VideoDetailPlayerPageState extends ConsumerState<VideoDetailPlayerPage> {
       );
       return;
     }
-    showModalBottomSheet<void>(
+    showAdaptiveSheetOrDialog<void>(
       context: context,
-      isScrollControlled: true,
-      constraints: const BoxConstraints(maxWidth: 560),
+      maxWidth: 560,
       builder: (ctx) => DlnaCastSheet(
         stream: stream,
         title: '$_videoTitle ${_currentEpisode?.title ?? ''}'.trim(),

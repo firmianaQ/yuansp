@@ -8,7 +8,7 @@ const scenes = [
 const guides = [
   ['folder', '本地视频', '添加本地视频', '选择一个文件，或设置扫描目录，按文件夹浏览电脑里的影片。'],
   ['layers', '视频源', '连接个人媒体库', '添加 WebDAV、Emby、Jellyfin 或 Plex，直接浏览自己的收藏。'],
-  ['cast', '局域网控制台', '用手机选集', '电脑运行猿视频，手机连上同一网络，在浏览器里搜索、选集和播放。'],
+  ['cast', '局域网控制台', '用手机选集', '电脑运行 KINOX，手机连上同一网络，在浏览器里搜索、选集和播放。'],
 ] as const;
 
 export function renderHomeView(): HTMLElement {
@@ -16,10 +16,10 @@ export function renderHomeView(): HTMLElement {
   root.innerHTML = `
     <section class="hero">
       <div class="intro">
-        <div class="eyebrow">YuanSP <span>开源个人视频播放器</span></div>
+        <div class="eyebrow">KINOX <span>开源个人黑曜影院</span></div>
         <h1>你的片库，<br><em>随心播放。</em></h1>
-        <p>从本地文件到家庭媒体库，在电脑上管理影片，也能用手机浏览器选集观看。</p>
-        <div class="actions"><a class="btn btn-primary" href="#download">${icon('download')}下载猿视频</a>
+        <p>从本地文件到家庭媒体库，在电脑上沉浸观影，也能用手机浏览器选集播放。</p>
+        <div class="actions"><a class="btn btn-primary" href="#download">${icon('download')}下载 KINOX</a>
           <a class="btn" href="#docs">${icon('book')}使用指南</a></div>
         <small>Windows　·　Android　·　iOS / iPadOS　·　macOS</small>
       </div>
@@ -80,7 +80,7 @@ const platforms = [
 export function renderDownloads(): HTMLElement {
   const root = document.createElement('section');
   root.className = 'downloads';
-  root.innerHTML = `<h1>下载猿视频</h1><p>先在 GitHub Releases 查看发布附件。若没有对应版本，可登录 GitHub 获取近期构建。</p>
+  root.innerHTML = `<h1>下载 KINOX（影曜）</h1><p>先在 GitHub Releases 查看发布附件。若没有对应版本，可登录 GitHub 获取近期构建。</p>
     <div class="actions"><a class="btn btn-primary" href="${repo}/releases">${icon('download')}查看 Releases</a>
       <a class="btn" href="${repo}/actions/workflows/ci.yml">${icon('github')}查看 Actions 构建</a></div>
     <div class="grid-2">${platforms.map(([symbol,title,file,artifact,note]) => `

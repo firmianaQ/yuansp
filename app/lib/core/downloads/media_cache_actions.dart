@@ -10,6 +10,7 @@ import '../navigation/app_routes.dart';
 import '../providers/app_providers.dart';
 import '../../shared/widgets/episode_flow_chips.dart';
 import '../../shared/widgets/media_cover_image.dart';
+import '../../shared/widgets/series_design_system.dart';
 
 /// 拉取影片所有可缓存分集列表（支持单条直出短视频与多线路长短剧）。
 Future<({String videoId, String title, MediaResource? cover, List<PlayRoute> routes})>
@@ -276,9 +277,10 @@ Future<void> showEpisodeCachePickerSheet(
   final selectedIds = <String>{};
   var submitting = false;
 
-  await showModalBottomSheet<void>(
+  final desktop = isDesktopViewport(context);
+  await showAdaptiveSheetOrDialog<void>(
     context: context,
-    isScrollControlled: true,
+    maxWidth: 640,
     builder: (ctx) => Consumer(
       builder: (ctx, sheetRef, _) {
         final tasks = sheetRef.watch(downloadTasksStreamProvider).value ??
@@ -316,14 +318,9 @@ Future<void> showEpisodeCachePickerSheet(
                 ),
             ];
 
-            return DraggableScrollableSheet(
-              initialChildSize: 0.68,
-              minChildSize: 0.42,
-              maxChildSize: 0.92,
-              expand: false,
-              builder: (ctx, scrollController) => Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-                child: Column(
+            Widget buildPickerContent(ScrollController? scrollController) => Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+              child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(
@@ -490,7 +487,17 @@ Future<void> showEpisodeCachePickerSheet(
                     ),
                   ],
                 ),
-              ),
+              );
+            if (desktop) {
+              return SizedBox(height: 540, child: buildPickerContent(null));
+            }
+            return DraggableScrollableSheet(
+              initialChildSize: 0.68,
+              minChildSize: 0.42,
+              maxChildSize: 0.92,
+              expand: false,
+              builder: (ctx, scrollController) =>
+                  buildPickerContent(scrollController),
             );
           },
         );
@@ -511,9 +518,10 @@ Future<void> showMediaLongPressActionSheet(
   final theme = Theme.of(context);
   final colors = context.appColors;
 
-  await showModalBottomSheet<void>(
+  final desktop = isDesktopViewport(context);
+  await showAdaptiveSheetOrDialog<void>(
     context: context,
-    showDragHandle: true,
+    maxWidth: 440,
     builder: (ctx) => Consumer(
       builder: (ctx, sheetRef, _) {
         final groupMap = sheetRef.watch(downloadGroupMapProvider);
@@ -523,7 +531,7 @@ Future<void> showMediaLongPressActionSheet(
         return SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            padding: EdgeInsets.fromLTRB(16, desktop ? 16 : 12, 16, 16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [

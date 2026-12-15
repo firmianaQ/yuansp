@@ -17,14 +17,14 @@ class YuanspApp extends ConsumerWidget {
     ref.watch(lanWebConsoleProvider);
     final rawThemeMode =
         ref.watch(appSettingsProvider).value?.themeMode ?? ThemeMode.system;
-    final themeMode =
-        rawThemeMode == ThemeMode.system && ref.watch(windowsSeriesProvider)
-            ? ThemeMode.dark
-            : rawThemeMode;
+    // Windows 桌面端对标 Netflix 影院体验，始终锁定纯暗黑主题。
+    final themeMode = ref.watch(windowsSeriesProvider)
+        ? ThemeMode.dark
+        : rawThemeMode;
     final router = ref.watch(appRouterProvider);
 
     return MaterialApp.router(
-      title: '猿视频',
+      title: 'KINOX · 影曜',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),

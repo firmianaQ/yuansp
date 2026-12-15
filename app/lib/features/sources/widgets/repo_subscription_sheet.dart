@@ -9,13 +9,14 @@ import 'package:ysp_protocol/ysp_protocol.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/providers/app_providers.dart';
+import '../../../shared/widgets/series_design_system.dart';
 
 /// 弹出远程源仓库订阅管理面板（支持公开与私有 GitHub 源仓库）。
 Future<void> showRepoSubscriptionSheet(BuildContext context) {
-  return showModalBottomSheet<void>(
+  return showAdaptiveSheetOrDialog<void>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
+    maxWidth: 620,
+    transparentMobileSheet: true,
     builder: (_) => const RepoSubscriptionSheet(),
   );
 }
@@ -310,30 +311,38 @@ class _RepoSubscriptionSheetState extends ConsumerState<RepoSubscriptionSheet> {
     final activeRepo =
         _selectedRepoUrl != null ? _loadedRepos[_selectedRepoUrl!] : null;
 
+    final desktop = isDesktopViewport(context);
+    final isDark = theme.brightness == Brightness.dark;
     return Padding(
-      padding: EdgeInsets.only(bottom: bottomInset),
+      padding: EdgeInsets.only(bottom: desktop ? 0 : bottomInset),
       child: Container(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.88,
         ),
         decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerLowest,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          color: isDark
+              ? AppTheme.netflixSurface
+              : theme.colorScheme.surfaceContainerLowest,
+          borderRadius: desktop
+              ? BorderRadius.zero
+              : const BorderRadius.vertical(top: Radius.circular(24)),
         ),
         child: SafeArea(
           top: false,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const SizedBox(height: 10),
-              Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: colors.cardBorder,
-                  borderRadius: BorderRadius.circular(2),
+              if (!desktop) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: colors.cardBorder,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
-              ),
+              ],
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 14, 14, 10),
                 child: Row(

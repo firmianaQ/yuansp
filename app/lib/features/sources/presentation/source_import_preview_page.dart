@@ -12,6 +12,7 @@ import '../../../app/theme/app_theme.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/navigation/app_routes.dart';
 import '../../../core/providers/app_providers.dart';
+import '../../../shared/widgets/series_design_system.dart';
 
 /// 本地解析源预览、代码检查、免保存试运行与确认导入页面（参考旧版 ModuleImportCodeActivity 重构）。
 class SourceImportPreviewPage extends ConsumerStatefulWidget {
@@ -181,6 +182,7 @@ class _SourceImportPreviewPageState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = context.appColors;
+    final isDark = theme.brightness == Brightness.dark;
     final isValid = _errors.isEmpty;
 
     return Scaffold(
@@ -192,6 +194,8 @@ class _SourceImportPreviewPageState
             child: FilledButton(
               onPressed: _saving ? null : _saveAndImport,
               style: FilledButton.styleFrom(
+                backgroundColor: isDark ? AppTheme.netflixRed : null,
+                foregroundColor: isDark ? Colors.white : null,
                 visualDensity: VisualDensity.compact,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,
@@ -207,41 +211,49 @@ class _SourceImportPreviewPageState
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
-        children: [
-          // 源元信息卡
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: colors.cardBorder, width: 0.75),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 46,
-                      height: 46,
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.primary,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        _currentManifest.name.isNotEmpty
-                            ? _currentManifest.name.substring(0, 1)
-                            : '源',
-                        style: TextStyle(
-                          color: theme.colorScheme.onPrimary,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
+      body: NetflixCenteredBody(
+        maxWidth: 960,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
+          children: [
+            // 源元信息卡
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? AppTheme.netflixSurface
+                    : theme.colorScheme.surfaceContainerLowest,
+                borderRadius: BorderRadius.circular(isDark ? 8 : 20),
+                border: Border.all(color: colors.cardBorder, width: 0.75),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? AppTheme.netflixRed
+                              : theme.colorScheme.primary,
+                          borderRadius: BorderRadius.circular(isDark ? 6 : 14),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          _currentManifest.name.isNotEmpty
+                              ? _currentManifest.name.substring(0, 1)
+                              : '源',
+                          style: TextStyle(
+                            color: isDark
+                                ? Colors.white
+                                : theme.colorScheme.onPrimary,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
-                    ),
                     const SizedBox(width: 14),
                     Expanded(
                       child: Column(
@@ -493,6 +505,7 @@ class _SourceImportPreviewPageState
             ),
           ],
         ],
+        ),
       ),
     );
   }

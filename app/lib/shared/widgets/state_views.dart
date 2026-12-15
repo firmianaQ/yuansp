@@ -133,7 +133,11 @@ class _PulseSkeletonGridState extends State<_PulseSkeletonGrid>
                       child: Container(
                         decoration: BoxDecoration(
                           color: tone,
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(
+                            Theme.of(context).brightness == Brightness.dark
+                                ? 6
+                                : 14,
+                          ),
                         ),
                       ),
                     ),
@@ -219,16 +223,22 @@ class AppEmptyView extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    width: 60,
-                    height: 60,
+                    width: 56,
+                    height: 56,
                     decoration: BoxDecoration(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(18),
+                      color: theme.brightness == Brightness.dark
+                          ? AppTheme.netflixRed.withValues(alpha: 0.14)
+                          : theme.colorScheme.primary.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(
+                        theme.brightness == Brightness.dark ? 10 : 18,
+                      ),
                     ),
                     child: Icon(
                       icon,
-                      size: 30,
-                      color: theme.colorScheme.primary,
+                      size: 28,
+                      color: theme.brightness == Brightness.dark
+                          ? AppTheme.netflixRed
+                          : theme.colorScheme.primary,
                     ),
                   ),
                   const SizedBox(height: 16),

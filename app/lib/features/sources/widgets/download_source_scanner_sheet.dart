@@ -12,6 +12,7 @@ import '../../../core/database/app_database.dart';
 import '../../../core/navigation/app_routes.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/storage/device_storage_service.dart';
+import '../../../shared/widgets/series_design_system.dart';
 
 /// 扫描设备本地目录读取合规视频源配置文件的极简底部面板（无直白路径指引与 YSP 标识）。
 class DownloadSourceScannerSheet extends ConsumerStatefulWidget {
@@ -213,23 +214,29 @@ class _DownloadSourceScannerSheetState
         maxHeight: MediaQuery.sizeOf(context).height * 0.80,
       ),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerLowest,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        color: theme.brightness == Brightness.dark
+            ? AppTheme.netflixSurface
+            : theme.colorScheme.surfaceContainerLowest,
+        borderRadius: isDesktopViewport(context)
+            ? BorderRadius.zero
+            : const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: SafeArea(
         top: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: colors.cardBorder,
-                borderRadius: BorderRadius.circular(2),
+            if (!isDesktopViewport(context)) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: colors.cardBorder,
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
-            ),
+            ],
             // 顶部简洁标题与刷新按钮（不暴露路径指引）
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 14, 10),

@@ -227,7 +227,7 @@ class YspPlayerController extends ChangeNotifier {
     if (_engineReady && _player != null && _videoController != null) return;
     try {
       final player = mk.Player(
-        configuration: const mk.PlayerConfiguration(title: 'YuanSP'),
+        configuration: const mk.PlayerConfiguration(title: 'KINOX'),
       );
       final controller = mkv.VideoController(player);
       _player = player;

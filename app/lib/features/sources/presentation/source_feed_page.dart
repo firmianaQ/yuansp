@@ -256,15 +256,29 @@ class _SourceFeedPageState extends ConsumerState<SourceFeedPage> {
                           ),
                           decoration: BoxDecoration(
                             color: selected
-                                ? theme.colorScheme.primary
+                                ? (theme.brightness == Brightness.dark
+                                    ? Colors.white
+                                    : theme.colorScheme.primary)
                                 : colors.mutedSurface,
-                            borderRadius: BorderRadius.circular(20),
+                            borderRadius: BorderRadius.circular(
+                              theme.brightness == Brightness.dark ? 6 : 20,
+                            ),
+                            border: Border.all(
+                              color: selected
+                                  ? (theme.brightness == Brightness.dark
+                                      ? Colors.white
+                                      : theme.colorScheme.primary)
+                                  : colors.cardBorder,
+                              width: 0.75,
+                            ),
                           ),
                           child: Text(
                             tab.title,
                             style: TextStyle(
                               color: selected
-                                  ? theme.colorScheme.onPrimary
+                                  ? (theme.brightness == Brightness.dark
+                                      ? Colors.black
+                                      : theme.colorScheme.onPrimary)
                                   : colors.subtleText,
                               fontSize: 12.5,
                               fontWeight:
@@ -403,7 +417,9 @@ class _ShortPosterGridCard extends StatelessWidget {
           Expanded(
             child: Container(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(
+                  theme.brightness == Brightness.dark ? 6 : 16,
+                ),
                 border: Border.all(color: colors.cardBorder, width: 0.75),
               ),
               clipBehavior: Clip.antiAlias,

@@ -11,6 +11,7 @@ import '../../../core/navigation/app_routes.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../shared/widgets/episode_flow_chips.dart';
 import '../../../shared/widgets/media_cover_image.dart';
+import '../../../shared/widgets/series_design_system.dart';
 
 /// 离线任务过滤条件。
 enum _DownloadFilter {
@@ -189,9 +190,10 @@ class _ToolboxPageState extends ConsumerState<ToolboxPage> {
   }
 
   Future<void> _openGroupDetailSheet(MediaDownloadGroup initialGroup) async {
-    await showModalBottomSheet<void>(
+    final desktop = isDesktopViewport(context);
+    await showAdaptiveSheetOrDialog<void>(
       context: context,
-      isScrollControlled: true,
+      maxWidth: 660,
       builder: (ctx) => Consumer(
         builder: (ctx, sheetRef, _) {
           final groups = sheetRef.watch(downloadGroupsProvider);
@@ -233,13 +235,8 @@ class _ToolboxPageState extends ConsumerState<ToolboxPage> {
               ),
           ];
 
-          return DraggableScrollableSheet(
-            initialChildSize: 0.66,
-            minChildSize: 0.42,
-            maxChildSize: 0.92,
-            expand: false,
-            builder: (ctx, scrollController) => Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          Widget buildDetailBody(ScrollController? scrollController) => Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -251,7 +248,9 @@ class _ToolboxPageState extends ConsumerState<ToolboxPage> {
                         url: cover == null ? group.coverUrl : null,
                         width: 58,
                         height: 78,
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(
+                          theme.brightness == Brightness.dark ? 6 : 12,
+                        ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -445,7 +444,17 @@ class _ToolboxPageState extends ConsumerState<ToolboxPage> {
                   ),
                 ],
               ),
-            ),
+            );
+          if (desktop) {
+            return SizedBox(height: 540, child: buildDetailBody(null));
+          }
+          return DraggableScrollableSheet(
+            initialChildSize: 0.66,
+            minChildSize: 0.42,
+            maxChildSize: 0.92,
+            expand: false,
+            builder: (ctx, scrollController) =>
+                buildDetailBody(scrollController),
           );
         },
       ),
@@ -456,14 +465,39 @@ class _ToolboxPageState extends ConsumerState<ToolboxPage> {
     OfflineDownloadService downloader,
     MediaDownloadGroup group,
   ) {
-    showModalBottomSheet<void>(
+    final desktop = isDesktopViewport(context);
+    showAdaptiveSheetOrDialog<void>(
       context: context,
-      showDragHandle: true,
+      maxWidth: 420,
       builder: (ctx) => SafeArea(
         top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: desktop ? 8 : 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (desktop)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 8, 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          group.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(ctx).textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close_rounded, size: 19),
+                      ),
+                    ],
+                  ),
+                ),
             ListTile(
               leading: const Icon(Icons.view_module_rounded),
               title: Text('管理《${group.title}》分集（${group.completedEpisodes}/${group.totalEpisodes} 集）'),
@@ -522,6 +556,7 @@ class _ToolboxPageState extends ConsumerState<ToolboxPage> {
               },
             ),
           ],
+          ),
         ),
       ),
     );
@@ -567,6 +602,7 @@ class _ToolboxPageState extends ConsumerState<ToolboxPage> {
         .where((t) => t.status == DownloadStatus.completed)
         .length;
 
+    final isDark = theme.brightness == Brightness.dark;
     return Scaffold(
       appBar: AppBar(
         title: const Text('下载管理'),
@@ -594,111 +630,124 @@ class _ToolboxPageState extends ConsumerState<ToolboxPage> {
           ],
         ],
       ),
-      body: CustomScrollView(
-        slivers: [
-          // 存储概览轻卡
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 14,
-                ),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surfaceContainerLowest,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: colors.cardBorder, width: 0.75),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: colors.mutedSurface,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        Icons.folder_zip_outlined,
-                        size: 20,
-                        color: theme.colorScheme.onSurface,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '共 ${allGroups.length} 部剧（${allTasks.length} 集） · 已占用 ${_formatBytes(_usageInfo?.usedBytes ?? 0)}',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '$activeEpCount 集正在缓存 · $completedEpCount 集已缓存可离线观看',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.subtleText,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-
-          // 状态筛选胶囊条
-          SliverToBoxAdapter(
-            child: SizedBox(
-              height: 44,
-              child: ListView.separated(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 4,
-                ),
-                scrollDirection: Axis.horizontal,
-                itemCount: _DownloadFilter.values.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (_, idx) {
-                  final f = _DownloadFilter.values[idx];
-                  final selected = _filter == f;
-                  return GestureDetector(
-                    onTap: () => setState(() => _filter = f),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 160),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 7,
-                      ),
-                      decoration: BoxDecoration(
-                        color: selected
-                            ? theme.colorScheme.primary
-                            : colors.mutedSurface,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        f.label,
-                        style: TextStyle(
-                          color: selected
-                              ? theme.colorScheme.onPrimary
-                              : colors.subtleText,
-                          fontSize: 12.5,
-                          fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w500,
+      body: NetflixCenteredBody(
+        maxWidth: YspTokens.layoutPageMaxWidth,
+        child: CustomScrollView(
+          slivers: [
+            // 存储概览轻卡
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 15,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.cardSurface,
+                    borderRadius: BorderRadius.circular(colors.radiusCard),
+                    border: Border.all(color: colors.cardBorder, width: 0.75),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? colors.accentRed.withValues(alpha: 0.14)
+                              : colors.mutedSurface,
+                          borderRadius:
+                              BorderRadius.circular(colors.radiusControl),
+                        ),
+                        child: Icon(
+                          Icons.folder_zip_outlined,
+                          size: 20,
+                          color: isDark
+                              ? AppTheme.netflixRed
+                              : theme.colorScheme.onSurface,
                         ),
                       ),
-                    ),
-                  );
-                },
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '共 ${allGroups.length} 部剧（${allTasks.length} 集） · 已占用 ${_formatBytes(_usageInfo?.usedBytes ?? 0)}',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '$activeEpCount 集正在缓存 · $completedEpCount 集已缓存可离线观看',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.subtleText,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
-          ),
+
+            // 状态筛选胶囊条
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: 44,
+                child: ListView.separated(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 4,
+                  ),
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _DownloadFilter.values.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (_, idx) {
+                    final f = _DownloadFilter.values[idx];
+                    final selected = _filter == f;
+                    return GestureDetector(
+                      onTap: () => setState(() => _filter = f),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? (isDark ? Colors.white : theme.colorScheme.primary)
+                              : colors.mutedSurface,
+                          borderRadius: BorderRadius.circular(isDark ? 6 : 20),
+                          border: Border.all(
+                            color: selected
+                                ? (isDark ? Colors.white : theme.colorScheme.primary)
+                                : colors.cardBorder,
+                            width: 0.75,
+                          ),
+                        ),
+                        child: Text(
+                          f.label,
+                          style: TextStyle(
+                            color: selected
+                                ? (isDark ? Colors.black : theme.colorScheme.onPrimary)
+                                : colors.subtleText,
+                            fontSize: 12.5,
+                            fontWeight:
+                                selected ? FontWeight.w700 : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
 
           if (filteredGroups.isEmpty)
             SliverFillRemaining(
@@ -784,6 +833,7 @@ class _ToolboxPageState extends ConsumerState<ToolboxPage> {
               },
             ),
         ],
+        ),
       ),
     );
   }
@@ -851,7 +901,7 @@ class _DownloadGroupPosterCard extends StatelessWidget {
           Expanded(
             child: Container(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(colors.radiusControl),
                 border: Border.all(color: colors.cardBorder, width: 0.75),
               ),
               clipBehavior: Clip.antiAlias,

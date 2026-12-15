@@ -611,7 +611,7 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              '猿视频',
+                              '影曜',
                               style: theme.textTheme.headlineSmall?.copyWith(
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: -0.6,
@@ -854,7 +854,9 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
                             ),
                             decoration: BoxDecoration(
                               color: colors.mutedSurface,
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: BorderRadius.circular(
+                                theme.brightness == Brightness.dark ? 6 : 14,
+                              ),
                               border: Border.all(
                                 color: colors.cardBorder,
                                 width: 0.75,
@@ -1198,12 +1200,12 @@ class _LocalPlayerHomePageState extends ConsumerState<LocalPlayerHomePage>
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Text(
-                  'YUANSP',
+                  'KINOX',
                   style: TextStyle(
                     color: AppTheme.netflixRed,
-                    fontSize: 20,
+                    fontSize: 21,
                     fontWeight: FontWeight.w900,
-                    letterSpacing: -0.6,
+                    letterSpacing: 1.6,
                   ),
                 ),
                 if (showHidden) ...[
@@ -2203,6 +2205,7 @@ class _SecondaryFilterPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = context.appColors;
+    final isDark = theme.brightness == Brightness.dark;
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
@@ -2210,20 +2213,26 @@ class _SecondaryFilterPill extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
         decoration: BoxDecoration(
           color: selected
-              ? theme.colorScheme.primary.withValues(alpha: 0.14)
-              : colors.mutedSurface.withValues(alpha: 0.75),
-          borderRadius: BorderRadius.circular(16),
-          border: selected
-              ? Border.all(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.45),
-                  width: 0.8,
-                )
-              : null,
+              ? (isDark
+                  ? Colors.white
+                  : theme.colorScheme.primary.withValues(alpha: 0.14))
+              : colors.mutedSurface.withValues(alpha: 0.85),
+          borderRadius: BorderRadius.circular(isDark ? 6 : 16),
+          border: Border.all(
+            color: selected
+                ? (isDark
+                    ? Colors.white
+                    : theme.colorScheme.primary.withValues(alpha: 0.45))
+                : colors.cardBorder,
+            width: 0.8,
+          ),
         ),
         child: Text(
           label,
           style: TextStyle(
-            color: selected ? theme.colorScheme.primary : colors.subtleText,
+            color: selected
+                ? (isDark ? Colors.black : theme.colorScheme.primary)
+                : colors.subtleText,
             fontSize: 12,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
           ),
@@ -2243,18 +2252,21 @@ class _ContinueWatchingPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = context.appColors;
+    final isDark = theme.brightness == Brightness.dark;
     final posDur = Duration(milliseconds: record.positionMs);
     final min = posDur.inMinutes.toString().padLeft(2, '0');
     final sec = (posDur.inSeconds % 60).toString().padLeft(2, '0');
 
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(isDark ? 8 : 16),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
         decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerLowest,
-          borderRadius: BorderRadius.circular(16),
+          color: isDark
+              ? AppTheme.netflixSurface
+              : theme.colorScheme.surfaceContainerLowest,
+          borderRadius: BorderRadius.circular(isDark ? 8 : 16),
           border: Border.all(color: colors.cardBorder, width: 0.75),
         ),
         child: Row(
@@ -2263,12 +2275,12 @@ class _ContinueWatchingPill extends StatelessWidget {
               width: 34,
               height: 34,
               decoration: BoxDecoration(
-                color: theme.colorScheme.primary,
-                borderRadius: BorderRadius.circular(10),
+                color: isDark ? AppTheme.netflixRed : theme.colorScheme.primary,
+                borderRadius: BorderRadius.circular(isDark ? 6 : 10),
               ),
               child: Icon(
                 Icons.play_arrow_rounded,
-                color: theme.colorScheme.onPrimary,
+                color: isDark ? Colors.white : theme.colorScheme.onPrimary,
                 size: 20,
               ),
             ),
@@ -2456,7 +2468,9 @@ class _LocalVideoPosterCard extends StatelessWidget {
           Expanded(
             child: Container(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
+                borderRadius: BorderRadius.circular(
+                  theme.brightness == Brightness.dark ? 6 : 18,
+                ),
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
@@ -2598,15 +2612,18 @@ class _LocalVideoListTile extends StatelessWidget {
     final colors = context.appColors;
     final ext = p.extension(item.path).replaceFirst('.', '').toUpperCase();
 
+    final isDark = theme.brightness == Brightness.dark;
     return InkWell(
       onTap: onTap,
       onLongPress: onLongPress,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(isDark ? 8 : 16),
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerLowest,
-          borderRadius: BorderRadius.circular(16),
+          color: isDark
+              ? AppTheme.netflixSurface
+              : theme.colorScheme.surfaceContainerLowest,
+          borderRadius: BorderRadius.circular(isDark ? 8 : 16),
           border: Border.all(color: colors.cardBorder, width: 0.75),
         ),
         child: Row(
@@ -2724,86 +2741,113 @@ class _LocalEmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = context.appColors;
+    final isDark = theme.brightness == Brightness.dark;
 
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 340),
+        constraints: const BoxConstraints(maxWidth: 380),
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 68,
-                height: 68,
-                decoration: BoxDecoration(
-                  color: colors.mutedSurface,
-                  borderRadius: BorderRadius.circular(22),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+            decoration: isDark
+                ? BoxDecoration(
+                    color: AppTheme.netflixSurface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: colors.cardBorder, width: 0.75),
+                  )
+                : null,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 60,
+                  height: 60,
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? AppTheme.netflixRed.withValues(alpha: 0.14)
+                        : colors.mutedSurface,
+                    borderRadius: BorderRadius.circular(isDark ? 10 : 22),
+                  ),
+                  child: Icon(
+                    permissionDenied
+                        ? Icons.folder_open_rounded
+                        : Icons.video_library_outlined,
+                    size: 30,
+                    color: isDark
+                        ? AppTheme.netflixRed
+                        : theme.colorScheme.onSurface,
+                  ),
                 ),
-                child: Icon(
+                const SizedBox(height: 18),
+                Text(
+                  permissionDenied ? '授权读取设备视频' : '设备暂无本地视频',
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
                   permissionDenied
-                      ? Icons.folder_open_rounded
-                      : Icons.video_library_outlined,
-                  size: 32,
-                  color: theme.colorScheme.onSurface,
+                      ? '开启本地媒体访问权限后，即可用短视频沉浸手势流畅刷看设备里的全部视频。'
+                      : '你可以挑选本机视频文件，或前往「视频源」添加 NAS、局域网与私有云媒体库。',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.subtleText,
+                    height: 1.5,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 18),
-              Text(
-                permissionDenied ? '授权读取设备视频' : '设备暂无本地视频',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.3,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                permissionDenied
-                    ? '开启本地媒体访问权限后，即可用短视频沉浸手势流畅刷看设备里的全部视频。'
-                    : '你可以挑选本机视频文件，或前往「视频源」添加 NAS、局域网与私有云媒体库。',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.subtleText,
-                  height: 1.5,
-                ),
-              ),
-              const SizedBox(height: 22),
-              if (permissionDenied) ...[
+                const SizedBox(height: 22),
+                if (permissionDenied) ...[
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: onRequestPermission,
+                      style: isDark
+                          ? FilledButton.styleFrom(
+                              backgroundColor: AppTheme.netflixRed,
+                              foregroundColor: Colors.white,
+                            )
+                          : null,
+                      child: const Text('一键授权并扫描视频'),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 SizedBox(
                   width: double.infinity,
-                  child: FilledButton(
-                    onPressed: onRequestPermission,
-                    child: const Text('一键授权并扫描视频'),
+                  child: FilledButton.icon(
+                    onPressed: onPickFolder,
+                    style: isDark
+                        ? FilledButton.styleFrom(
+                            backgroundColor: AppTheme.netflixRed,
+                            foregroundColor: Colors.white,
+                          )
+                        : null,
+                    icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+                    label: const Text('设置本地视频扫描目录'),
                   ),
                 ),
                 const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: onPickFiles,
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('手动挑选单个视频文件'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: onGoSources,
+                  child: Text(
+                    '前往添加视频源 →',
+                    style: TextStyle(color: colors.subtleText),
+                  ),
+                ),
               ],
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: onPickFolder,
-                  icon: const Icon(Icons.create_new_folder_outlined, size: 18),
-                  label: const Text('设置本地视频扫描目录'),
-                ),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: onPickFiles,
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('手动挑选单个视频文件'),
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextButton(
-                onPressed: onGoSources,
-                child: Text(
-                  '前往添加视频源 →',
-                  style: TextStyle(color: colors.subtleText),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

@@ -102,9 +102,10 @@ class _MediaCardState extends ConsumerState<MediaCard> {
     final durationLabel = _resolveDurationText(item);
     final subtitleText = _resolveSecondaryText(item);
 
+    final radius = colors.radiusControl;
     Widget coverWidget = _CoverFrame(
       item: item,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(radius),
       hovered: _hovered,
       cacheGroup: cacheGroup,
       topLeftLabel: item.badge,
@@ -128,7 +129,7 @@ class _MediaCardState extends ConsumerState<MediaCard> {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(radius),
         onTap: widget.onTap,
         onLongPress: widget.onLongPress,
         child: Column(
@@ -312,7 +313,9 @@ class _MediaCardState extends ConsumerState<MediaCard> {
                       if (item.badge != null && item.badge!.isNotEmpty)
                         _OverlayPill(
                           text: item.badge!,
-                          background: theme.colorScheme.primary.withValues(alpha: 0.9),
+                          background: theme.brightness == Brightness.dark
+                              ? AppTheme.netflixRed.withValues(alpha: 0.92)
+                              : theme.colorScheme.primary.withValues(alpha: 0.9),
                         ),
                       const Spacer(),
                       if (widget.sourceLabel != null)
@@ -677,6 +680,7 @@ class _CoverFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final colors = context.appColors;
     final hasCacheBadge =
         cacheGroup != null && cacheGroup!.badgeLabel.isNotEmpty;
@@ -684,130 +688,175 @@ class _CoverFrame extends StatelessWidget {
         (bottomLeftLabel?.isNotEmpty ?? false) ||
         (bottomRightLabel?.isNotEmpty ?? false);
 
-    return ClipRRect(
-      borderRadius: borderRadius,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          AnimatedScale(
-            scale: hovered ? 1.04 : 1.0,
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            child: MediaCoverImage(
-              resource: item.cover,
-              fit: BoxFit.cover,
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      decoration: BoxDecoration(
+        borderRadius: borderRadius,
+        border: Border.all(
+          color: hovered
+              ? (isDark
+                  ? Colors.white.withValues(alpha: 0.55)
+                  : Theme.of(context).colorScheme.primary.withValues(alpha: 0.45))
+              : (isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : Colors.transparent),
+          width: hovered ? 1.2 : 0.75,
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: borderRadius,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            AnimatedScale(
+              scale: hovered ? 1.05 : 1.0,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              child: MediaCoverImage(
+                resource: item.cover,
+                fit: BoxFit.cover,
+              ),
             ),
-          ),
-          if (hasBottomMeta)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: 44,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.transparent,
-                      Colors.black.withValues(alpha: 0.72),
-                    ],
+            if (isDark)
+              AnimatedOpacity(
+                opacity: hovered ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 160),
+                child: ColoredBox(
+                  color: Colors.black.withValues(alpha: 0.24),
+                  child: Center(
+                    child: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.66),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.7),
+                          width: 1.4,
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.play_arrow_rounded,
+                        color: Colors.white,
+                        size: 24,
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-          if (hasCacheBadge ||
-              (topLeftLabel?.isNotEmpty ?? false) ||
-              (topRightLabel?.isNotEmpty ?? false))
-            Positioned(
-              top: 7,
-              left: 7,
-              right: 7,
-              child: Row(
-                children: [
-                  if (hasCacheBadge) ...[
-                    Flexible(
-                      child: MediaCacheBadge(
-                        group: cacheGroup,
-                        compact: compactCacheBadge,
-                      ),
+            if (hasBottomMeta)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: 46,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.transparent,
+                        Colors.black.withValues(alpha: 0.78),
+                      ],
                     ),
-                    if ((topLeftLabel?.isNotEmpty ?? false) ||
+                  ),
+                ),
+              ),
+            if (hasCacheBadge ||
+                (topLeftLabel?.isNotEmpty ?? false) ||
+                (topRightLabel?.isNotEmpty ?? false))
+              Positioned(
+                top: 7,
+                left: 7,
+                right: 7,
+                child: Row(
+                  children: [
+                    if (hasCacheBadge) ...[
+                      Flexible(
+                        child: MediaCacheBadge(
+                          group: cacheGroup,
+                          compact: compactCacheBadge,
+                        ),
+                      ),
+                      if ((topLeftLabel?.isNotEmpty ?? false) ||
+                          (topRightLabel?.isNotEmpty ?? false))
+                        const SizedBox(width: 4),
+                    ],
+                    if (topLeftLabel != null && topLeftLabel!.isNotEmpty)
+                      Flexible(
+                        child: _OverlayPill(
+                          text: topLeftLabel!,
+                          background: isDark
+                              ? AppTheme.netflixRed.withValues(alpha: 0.92)
+                              : Theme.of(
+                                  context,
+                                ).colorScheme.primary.withValues(alpha: 0.92),
+                        ),
+                      ),
+                    if ((topLeftLabel?.isNotEmpty ?? false) &&
                         (topRightLabel?.isNotEmpty ?? false))
                       const SizedBox(width: 4),
+                    if (topRightLabel != null && topRightLabel!.isNotEmpty)
+                      Flexible(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: _OverlayPill(text: topRightLabel!),
+                        ),
+                      ),
                   ],
-                  if (topLeftLabel != null && topLeftLabel!.isNotEmpty)
-                    Flexible(
-                      child: _OverlayPill(
-                        text: topLeftLabel!,
-                        background: Theme.of(
-                          context,
-                        ).colorScheme.primary.withValues(alpha: 0.92),
-                      ),
-                    ),
-                  if ((topLeftLabel?.isNotEmpty ?? false) &&
-                      (topRightLabel?.isNotEmpty ?? false))
-                    const SizedBox(width: 4),
-                  if (topRightLabel != null && topRightLabel!.isNotEmpty)
-                    Flexible(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: _OverlayPill(text: topRightLabel!),
-                      ),
-                    ),
-                ],
+                ),
               ),
-            ),
-          if (hasBottomMeta)
-            Positioned(
-              left: 7,
-              right: 7,
-              bottom: 6,
-              child: Row(
-                children: [
-                  if (bottomLeftLabel != null && bottomLeftLabel!.isNotEmpty)
-                    Expanded(
-                      child: Text(
-                        bottomLeftLabel!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
+            if (hasBottomMeta)
+              Positioned(
+                left: 7,
+                right: 7,
+                bottom: 6,
+                child: Row(
+                  children: [
+                    if (bottomLeftLabel != null && bottomLeftLabel!.isNotEmpty)
+                      Expanded(
+                        child: Text(
+                          bottomLeftLabel!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      )
+                    else
+                      const Spacer(),
+                    if (bottomRightLabel != null && bottomRightLabel!.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: bottomRightIsScore
+                              ? colors.warning.withValues(alpha: 0.92)
+                              : Colors.black.withValues(alpha: 0.68),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          bottomRightLabel!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: bottomRightIsScore ? Colors.black : Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                    )
-                  else
-                    const Spacer(),
-                  if (bottomRightLabel != null && bottomRightLabel!.isNotEmpty)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: bottomRightIsScore
-                            ? colors.warning.withValues(alpha: 0.92)
-                            : Colors.black.withValues(alpha: 0.62),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        bottomRightLabel!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: bottomRightIsScore ? Colors.black : Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                ],
+                  ],
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

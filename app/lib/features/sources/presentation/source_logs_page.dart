@@ -5,6 +5,7 @@ import 'package:ysp_engine/ysp_engine.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../core/providers/app_providers.dart';
+import '../../../shared/widgets/series_design_system.dart';
 
 /// 极简实时运行日志控制台：支持高对比度级别胶囊、来源胶囊弹窗筛选与关键词过滤。
 class SourceLogsPage extends ConsumerWidget {
@@ -134,22 +135,26 @@ class _SourceLogsViewState extends State<_SourceLogsView> {
           const SizedBox(width: 4),
         ],
       ),
-      body: Column(
-        children: [
-          // 顶部圆角搜索栏与来源筛选胶囊
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Container(
-                    height: 40,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    decoration: BoxDecoration(
-                      color: colors.mutedSurface,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: colors.cardBorder, width: 0.75),
-                    ),
+      body: NetflixCenteredBody(
+        maxWidth: 1120,
+        child: Column(
+          children: [
+            // 顶部圆角搜索栏与来源筛选胶囊
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      height: 40,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: colors.mutedSurface,
+                        borderRadius: BorderRadius.circular(
+                          theme.brightness == Brightness.dark ? 6 : 14,
+                        ),
+                        border: Border.all(color: colors.cardBorder, width: 0.75),
+                      ),
                     child: Row(
                       children: [
                         Icon(
@@ -403,6 +408,7 @@ class _SourceLogsViewState extends State<_SourceLogsView> {
                   ),
           ),
         ],
+        ),
       ),
     );
   }

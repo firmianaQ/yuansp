@@ -6,13 +6,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../core/providers/app_providers.dart';
+import '../../../shared/widgets/series_design_system.dart';
 
 /// 弹出本地视频扫描目录管理弹窗；返回 true 表示目录有变更需要重新扫描。
 Future<bool> showLocalScanDirsSheet(BuildContext context) async {
-  final changed = await showModalBottomSheet<bool>(
+  final changed = await showAdaptiveSheetOrDialog<bool>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
+    maxWidth: 560,
+    transparentMobileSheet: true,
     builder: (_) => const LocalScanDirsSheet(),
   );
   return changed == true;
@@ -110,6 +111,8 @@ class _LocalScanDirsSheetState extends ConsumerState<LocalScanDirsSheet> {
     final theme = Theme.of(context);
     final colors = context.appColors;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final desktop = isDesktopViewport(context);
+    final isDark = theme.brightness == Brightness.dark;
 
     return PopScope(
       canPop: false,
@@ -119,29 +122,35 @@ class _LocalScanDirsSheetState extends ConsumerState<LocalScanDirsSheet> {
         }
       },
       child: Padding(
-        padding: EdgeInsets.only(bottom: bottomInset),
+        padding: EdgeInsets.only(bottom: desktop ? 0 : bottomInset),
         child: Container(
           constraints: BoxConstraints(
             maxHeight: MediaQuery.sizeOf(context).height * 0.85,
           ),
           decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerLowest,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            color: isDark
+                ? AppTheme.netflixSurface
+                : theme.colorScheme.surfaceContainerLowest,
+            borderRadius: desktop
+                ? BorderRadius.zero
+                : const BorderRadius.vertical(top: Radius.circular(24)),
           ),
           child: SafeArea(
             top: false,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const SizedBox(height: 10),
-                Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: colors.cardBorder,
-                    borderRadius: BorderRadius.circular(2),
+                if (!desktop) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: colors.cardBorder,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
-                ),
+                ],
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 14, 14, 10),
                   child: Row(

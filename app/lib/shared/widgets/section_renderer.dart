@@ -351,18 +351,19 @@ class SectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = context.appColors;
+    final isDark = theme.brightness == Brightness.dark;
 
     return Row(
       children: [
         Container(
-          width: 4,
-          height: 18,
+          width: 3.5,
+          height: 17,
           decoration: BoxDecoration(
-            color: theme.colorScheme.primary,
-            borderRadius: BorderRadius.circular(4),
+            color: isDark ? AppTheme.netflixRed : theme.colorScheme.primary,
+            borderRadius: BorderRadius.circular(2),
           ),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 9),
         Expanded(
           child: Text(
             title,
@@ -370,8 +371,9 @@ class SectionHeader extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.titleMedium?.copyWith(
               fontSize: 16.5,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w800,
               letterSpacing: -0.2,
+              color: isDark ? Colors.white : null,
             ),
           ),
         ),

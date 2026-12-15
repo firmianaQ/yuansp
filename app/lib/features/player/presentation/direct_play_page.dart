@@ -7,6 +7,7 @@ import '../../../core/navigation/app_routes.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/settings/app_settings.dart';
 import '../../../core/window/desktop_window_service.dart';
+import '../../../shared/widgets/series_design_system.dart';
 import '../widgets/dlna_cast_sheet.dart';
 import '../widgets/ysp_player_surface.dart';
 
@@ -194,10 +195,9 @@ class _DirectPlayPageState extends ConsumerState<DirectPlayPage> {
                       onPressed: !hasUrl
                           ? null
                           : () {
-                              showModalBottomSheet<void>(
+                              showAdaptiveSheetOrDialog<void>(
                                 context: context,
-                                isScrollControlled: true,
-                                constraints: const BoxConstraints(maxWidth: 560),
+                                maxWidth: 560,
                                 builder: (_) => DlnaCastSheet(
                                   stream: _currentStream,
                                   title: _currentTitle,

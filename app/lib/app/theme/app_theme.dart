@@ -1,10 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
-/// 猿视频全局语义扩展配色（通过 `Theme.of(context).extension<AppSemanticColors>()` 读取）。
+import 'design_tokens.g.dart';
+
+export 'design_tokens.g.dart';
+
+/// 猿视频全局语义扩展配色与圆角令牌（通过 `Theme.of(context).extension<AppSemanticColors>()` 读取）。
 @immutable
 class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
   const AppSemanticColors({
+    required this.cardSurface,
     required this.cardBorder,
     required this.subtleText,
     required this.mutedSurface,
@@ -16,7 +21,13 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
     required this.badgeBackground,
     required this.accentRed,
     required this.glassSurface,
+    required this.radiusControl,
+    required this.radiusCard,
+    required this.radiusDialog,
   });
+
+  /// 卡片/面板主表面色。
+  final Color cardSurface;
 
   /// 卡片发丝级微边框颜色。
   final Color cardBorder;
@@ -45,44 +56,62 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
   /// 封面角标半透明底色。
   final Color badgeBackground;
 
-  /// 短视频红心收藏与焦点强调色。
+  /// 品牌焦点强调色（Obsidian 影院红）。
   final Color accentRed;
 
   /// 毛玻璃轻浮层底色。
   final Color glassSurface;
 
-  /// Pure Studio Light 极简工作室浅色语义色板。
+  /// 控件/海报/按钮圆角半径令牌。
+  final double radiusControl;
+
+  /// 卡片容器圆角半径令牌。
+  final double radiusCard;
+
+  /// 对话框/模态面板圆角半径令牌。
+  final double radiusDialog;
+
+  /// Pure Studio Light 极简工作室浅色语义色板（源自 design/tokens.json）。
   static const light = AppSemanticColors(
-    cardBorder: Color(0xFFEAECEF),
-    subtleText: Color(0xFF6C7280),
-    mutedSurface: Color(0xFFF0F2F5),
-    pillBackground: Color(0xFFECEEF2),
-    skeletonBase: Color(0xFFECEEF3),
-    skeletonHighlight: Color(0xFFF7F8FB),
-    success: Color(0xFF10B981),
-    warning: Color(0xFFF59E0B),
-    badgeBackground: Color(0xB8111318),
-    accentRed: Color(0xFFFF2E54),
-    glassSurface: Color(0xE0FFFFFF),
+    cardSurface: YspTokens.lightSurface,
+    cardBorder: YspTokens.lightBorder,
+    subtleText: YspTokens.lightTextMuted,
+    mutedSurface: YspTokens.lightSurfaceMuted,
+    pillBackground: YspTokens.lightPillBackground,
+    skeletonBase: YspTokens.lightSkeletonBase,
+    skeletonHighlight: YspTokens.lightSkeletonHighlight,
+    success: YspTokens.lightSuccess,
+    warning: YspTokens.lightWarning,
+    badgeBackground: YspTokens.lightScrimBadge,
+    accentRed: YspTokens.lightAccent,
+    glassSurface: YspTokens.lightScrimGlass,
+    radiusControl: YspTokens.radiusLightControl,
+    radiusCard: YspTokens.radiusLightCard,
+    radiusDialog: YspTokens.radiusLightDialog,
   );
 
-  /// Obsidian Cinema Dark 极简黑曜影院深色语义色板（对标 Netflix #141414 / #E50914）。
+  /// Obsidian Cinema Dark 极简黑曜影院深色语义色板（源自 design/tokens.json）。
   static const dark = AppSemanticColors(
-    cardBorder: Color(0xFF2A2A2A),
-    subtleText: Color(0xFFA3A3A3),
-    mutedSurface: Color(0xFF222222),
-    pillBackground: Color(0xFF262626),
-    skeletonBase: Color(0xFF1F1F1F),
-    skeletonHighlight: Color(0xFF2C2C2C),
-    success: Color(0xFF46D369),
-    warning: Color(0xFFFBBF24),
-    badgeBackground: Color(0xCC0A0A0A),
-    accentRed: Color(0xFFE50914),
-    glassSurface: Color(0xD9141414),
+    cardSurface: YspTokens.darkSurface,
+    cardBorder: YspTokens.darkBorder,
+    subtleText: YspTokens.darkTextMuted,
+    mutedSurface: YspTokens.darkSurfaceMuted,
+    pillBackground: YspTokens.darkBorderSubtle,
+    skeletonBase: YspTokens.darkSkeletonBase,
+    skeletonHighlight: YspTokens.darkSkeletonHighlight,
+    success: YspTokens.darkSuccess,
+    warning: YspTokens.darkWarning,
+    badgeBackground: YspTokens.darkScrimBadge,
+    accentRed: YspTokens.brandAccent,
+    glassSurface: YspTokens.darkScrimGlass,
+    radiusControl: YspTokens.radiusSm,
+    radiusCard: YspTokens.radiusMd,
+    radiusDialog: YspTokens.radiusLg,
   );
 
   @override
   AppSemanticColors copyWith({
+    Color? cardSurface,
     Color? cardBorder,
     Color? subtleText,
     Color? mutedSurface,
@@ -94,8 +123,12 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
     Color? badgeBackground,
     Color? accentRed,
     Color? glassSurface,
+    double? radiusControl,
+    double? radiusCard,
+    double? radiusDialog,
   }) {
     return AppSemanticColors(
+      cardSurface: cardSurface ?? this.cardSurface,
       cardBorder: cardBorder ?? this.cardBorder,
       subtleText: subtleText ?? this.subtleText,
       mutedSurface: mutedSurface ?? this.mutedSurface,
@@ -107,6 +140,9 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
       badgeBackground: badgeBackground ?? this.badgeBackground,
       accentRed: accentRed ?? this.accentRed,
       glassSurface: glassSurface ?? this.glassSurface,
+      radiusControl: radiusControl ?? this.radiusControl,
+      radiusCard: radiusCard ?? this.radiusCard,
+      radiusDialog: radiusDialog ?? this.radiusDialog,
     );
   }
 
@@ -117,6 +153,7 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
   ) {
     if (other is! AppSemanticColors) return this;
     return AppSemanticColors(
+      cardSurface: Color.lerp(cardSurface, other.cardSurface, t) ?? cardSurface,
       cardBorder: Color.lerp(cardBorder, other.cardBorder, t) ?? cardBorder,
       subtleText: Color.lerp(subtleText, other.subtleText, t) ?? subtleText,
       mutedSurface:
@@ -136,6 +173,10 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
       accentRed: Color.lerp(accentRed, other.accentRed, t) ?? accentRed,
       glassSurface:
           Color.lerp(glassSurface, other.glassSurface, t) ?? glassSurface,
+      radiusControl:
+          radiusControl + (other.radiusControl - radiusControl) * t,
+      radiusCard: radiusCard + (other.radiusCard - radiusCard) * t,
+      radiusDialog: radiusDialog + (other.radiusDialog - radiusDialog) * t,
     );
   }
 }
@@ -151,20 +192,20 @@ extension AppThemeContextX on BuildContext {
   }
 }
 
-/// 猿视频极简 Studio / Cinema Material 3 主题体系。
+/// 猿视频极简 Studio / Cinema Material 3 主题体系（全部数值源自 design/tokens.json）。
 abstract final class AppTheme {
   /// 亮色高对比主色调（墨黑）。
-  static const Color lightPrimaryInk = Color(0xFF14161D);
+  static const Color lightPrimaryInk = YspTokens.lightPrimaryInk;
 
   /// 暗色高对比主色调（纯白）。
-  static const Color darkPrimaryInk = Color(0xFFFFFFFF);
+  static const Color darkPrimaryInk = YspTokens.darkTextPure;
 
   /// 品牌点缀与 Netflix 影院红。
-  static const Color accentCoral = Color(0xFFE50914);
-  static const Color netflixRed = Color(0xFFE50914);
-  static const Color netflixBlack = Color(0xFF141414);
-  static const Color netflixSurface = Color(0xFF181818);
-  static const Color netflixCard = Color(0xFF1F1F1F);
+  static const Color accentCoral = YspTokens.brandAccent;
+  static const Color netflixRed = YspTokens.brandAccent;
+  static const Color netflixBlack = YspTokens.darkCanvas;
+  static const Color netflixSurface = YspTokens.darkSurface;
+  static const Color netflixCard = YspTokens.darkSurfaceElevated;
 
   /// 兼容旧引用保留的品牌辅色。
   static const Color primaryIndigo = lightPrimaryInk;
@@ -172,15 +213,15 @@ abstract final class AppTheme {
   static const Color accentCobalt = Color(0xFF2563EB);
 
   /// 浅色主题极简冷白画布与纯白卡片。
-  static const Color lightBackground = Color(0xFFF7F8FA);
-  static const Color lightCard = Color(0xFFFFFFFF);
+  static const Color lightBackground = YspTokens.lightCanvas;
+  static const Color lightCard = YspTokens.lightSurface;
 
-  /// 深色主题黑曜影院画布（Netflix #141414 / #181818）。
-  static const Color darkBackground = netflixBlack;
-  static const Color darkCard = netflixSurface;
+  /// 深色主题黑曜影院画布（源自 design/tokens.json）。
+  static const Color darkBackground = YspTokens.darkCanvas;
+  static const Color darkCard = YspTokens.darkSurface;
 
   /// 影院播放器纯黑沉浸背景与控件渐变常量。
-  static const Color cinemaBlack = Color(0xFF000000);
+  static const Color cinemaBlack = YspTokens.darkCinemaBlack;
   static const Color cinemaOverlay = Color(0xCC11131B);
   static const Color cinemaScrim = Color(0xB8000000);
 
@@ -239,35 +280,35 @@ abstract final class AppTheme {
     const colorScheme = ColorScheme(
       brightness: Brightness.dark,
       primary: darkPrimaryInk,
-      onPrimary: Color(0xFF0A0A0A),
-      primaryContainer: Color(0xFF2A2A2A),
-      onPrimaryContainer: Color(0xFFFFFFFF),
-      secondary: Color(0xFFB3B3B3),
-      onSecondary: Color(0xFF141414),
-      secondaryContainer: Color(0xFF262626),
-      onSecondaryContainer: Color(0xFFF5F5F5),
-      tertiary: netflixRed,
-      onTertiary: Color(0xFFFFFFFF),
+      onPrimary: YspTokens.darkTextOnLight,
+      primaryContainer: YspTokens.darkBorder,
+      onPrimaryContainer: YspTokens.darkTextPure,
+      secondary: YspTokens.darkTextSecondary,
+      onSecondary: YspTokens.darkCanvas,
+      secondaryContainer: YspTokens.darkBorderSubtle,
+      onSecondaryContainer: YspTokens.darkTextPrimary,
+      tertiary: YspTokens.brandAccent,
+      onTertiary: YspTokens.darkTextPure,
       tertiaryContainer: Color(0xFF450A0E),
       onTertiaryContainer: Color(0xFFFFD6D8),
-      error: Color(0xFFF87171),
+      error: YspTokens.darkDanger,
       onError: Color(0xFF3F0D0D),
       errorContainer: Color(0xFF5C1919),
       onErrorContainer: Color(0xFFFEE2E2),
       surface: darkBackground,
-      onSurface: Color(0xFFF5F5F5),
-      surfaceContainerLowest: Color(0xFF0F0F0F),
-      surfaceContainerLow: Color(0xFF161616),
+      onSurface: YspTokens.darkTextPrimary,
+      surfaceContainerLowest: YspTokens.darkSurfaceLowest,
+      surfaceContainerLow: YspTokens.darkSurface,
       surfaceContainer: darkCard,
-      surfaceContainerHigh: Color(0xFF222222),
-      surfaceContainerHighest: Color(0xFF2C2C2C),
-      onSurfaceVariant: Color(0xFFA3A3A3),
-      outline: Color(0xFF3A3A3A),
-      outlineVariant: Color(0xFF262626),
+      surfaceContainerHigh: YspTokens.darkSurfaceMuted,
+      surfaceContainerHighest: YspTokens.darkSkeletonHighlight,
+      onSurfaceVariant: YspTokens.darkTextMuted,
+      outline: YspTokens.darkBorderStrong,
+      outlineVariant: YspTokens.darkBorderSubtle,
       shadow: Color(0x80000000),
       scrim: Color(0xB8000000),
-      inverseSurface: Color(0xFFF5F5F5),
-      onInverseSurface: Color(0xFF141414),
+      inverseSurface: YspTokens.darkTextPrimary,
+      onInverseSurface: YspTokens.darkCanvas,
       inversePrimary: lightPrimaryInk,
     );
 
@@ -276,7 +317,7 @@ abstract final class AppTheme {
       semanticColors: AppSemanticColors.dark,
       scaffoldBackground: darkBackground,
       cardBackground: darkCard,
-      dividerColor: const Color(0xFF262626),
+      dividerColor: YspTokens.darkBorderSubtle,
       overlayStyle: SystemUiOverlayStyle.light.copyWith(
         statusBarColor: Colors.transparent,
         systemNavigationBarColor: darkCard,
@@ -323,7 +364,11 @@ abstract final class AppTheme {
     required Color dividerColor,
     required SystemUiOverlayStyle overlayStyle,
   }) {
+    final isDark = colorScheme.brightness == Brightness.dark;
     final hairlineBorder = BorderSide(color: semanticColors.cardBorder, width: 0.75);
+    final cardRadius = semanticColors.radiusCard;
+    final dialogRadius = semanticColors.radiusDialog;
+    final controlRadius = semanticColors.radiusControl;
 
     return ThemeData(
       useMaterial3: true,
@@ -342,7 +387,7 @@ abstract final class AppTheme {
         titleTextStyle: TextStyle(
           color: colorScheme.onSurface,
           fontSize: 20,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w800,
           letterSpacing: -0.4,
         ),
       ),
@@ -352,7 +397,7 @@ abstract final class AppTheme {
         margin: EdgeInsets.zero,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(cardRadius),
           side: hairlineBorder,
         ),
       ),
@@ -360,17 +405,56 @@ abstract final class AppTheme {
         backgroundColor: cardBackground,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(dialogRadius),
           side: hairlineBorder,
         ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: cardBackground,
         surfaceTintColor: Colors.transparent,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(isDark ? 12 : 24),
+          ),
         ),
       ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: cardBackground,
+        surfaceTintColor: Colors.transparent,
+        elevation: isDark ? 8 : 3,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(isDark ? 8 : 14),
+          side: hairlineBorder,
+        ),
+      ),
+      switchTheme: isDark
+          ? SwitchThemeData(
+              thumbColor: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.selected)) {
+                  return Colors.white;
+                }
+                return const Color(0xFFB3B3B3);
+              }),
+              trackColor: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.selected)) {
+                  return netflixRed;
+                }
+                return const Color(0xFF333333);
+              }),
+              trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.selected)) {
+                  return Colors.transparent;
+                }
+                return const Color(0xFF454545);
+              }),
+            )
+          : null,
+      progressIndicatorTheme: isDark
+          ? const ProgressIndicatorThemeData(
+              color: netflixRed,
+              linearTrackColor: Color(0xFF2C2C2C),
+            )
+          : null,
       dividerTheme: DividerThemeData(
         color: dividerColor,
         thickness: 0.75,
@@ -423,8 +507,9 @@ abstract final class AppTheme {
         ),
       ),
       tabBarTheme: TabBarThemeData(
-        dividerColor: Colors.transparent,
-        indicatorSize: TabBarIndicatorSize.tab,
+        dividerColor: isDark ? const Color(0xFF262626) : Colors.transparent,
+        indicatorColor: isDark ? netflixRed : colorScheme.primary,
+        indicatorSize: TabBarIndicatorSize.label,
         labelColor: colorScheme.onSurface,
         unselectedLabelColor: semanticColors.subtleText,
         labelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
@@ -437,8 +522,10 @@ abstract final class AppTheme {
         backgroundColor: semanticColors.mutedSurface,
         selectedColor: colorScheme.primary,
         checkmarkColor: colorScheme.onPrimary,
-        side: BorderSide.none,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        side: isDark ? hairlineBorder : BorderSide.none,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(isDark ? 6 : 20),
+        ),
         labelStyle: TextStyle(
           color: WidgetStateColor.resolveWith(
             (states) => states.contains(WidgetState.selected)
@@ -460,19 +547,19 @@ abstract final class AppTheme {
         fillColor: semanticColors.mutedSurface,
         hintStyle: TextStyle(color: semanticColors.subtleText, fontSize: 14),
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
+          horizontal: 14,
           vertical: 12,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide.none,
+          borderRadius: BorderRadius.circular(controlRadius),
+          borderSide: isDark ? hairlineBorder : BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide.none,
+          borderRadius: BorderRadius.circular(controlRadius),
+          borderSide: isDark ? hairlineBorder : BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(controlRadius),
           borderSide: BorderSide(color: colorScheme.primary, width: 1.2),
         ),
       ),
@@ -481,14 +568,14 @@ abstract final class AppTheme {
           elevation: const WidgetStatePropertyAll(0),
           shape: WidgetStatePropertyAll(
             RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(controlRadius),
             ),
           ),
           padding: const WidgetStatePropertyAll(
             EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           ),
           textStyle: const WidgetStatePropertyAll(
-            TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
           ),
         ),
       ),
@@ -497,7 +584,7 @@ abstract final class AppTheme {
           foregroundColor: colorScheme.onSurface,
           side: hairlineBorder,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(controlRadius),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
           textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
@@ -505,12 +592,18 @@ abstract final class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: colorScheme.inverseSurface,
+        backgroundColor: isDark ? const Color(0xFF262626) : colorScheme.inverseSurface,
         contentTextStyle: TextStyle(
-          color: colorScheme.onInverseSurface,
+          color: isDark ? Colors.white : colorScheme.onInverseSurface,
           fontSize: 13,
+          fontWeight: FontWeight.w500,
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(controlRadius),
+          side: isDark
+              ? const BorderSide(color: Color(0xFF3A3A3A), width: 0.75)
+              : BorderSide.none,
+        ),
       ),
     );
   }

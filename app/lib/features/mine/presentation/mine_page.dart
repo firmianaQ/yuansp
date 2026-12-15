@@ -13,6 +13,7 @@ import '../../../core/backup/backup_restore_service.dart';
 import '../../../core/navigation/app_routes.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/settings/app_settings.dart';
+import '../../../shared/widgets/series_design_system.dart';
 import '../../player/application/windows_series.dart';
 
 /// 二级极简「设置」页：支持亮暗外观主题实时切换、播放偏好、直链播放、诊断日志及本地备份恢复。
@@ -111,7 +112,7 @@ class _MinePageState extends ConsumerState<MinePage> {
           '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
       final saved = await FilePicker.saveFile(
         dialogTitle: '保存本地备份文件',
-        fileName: 'yuansp_backup_$stamp.json',
+        fileName: 'kinox_backup_$stamp.json',
         bytes: bytes,
         mimeType: 'application/json',
       );
@@ -229,88 +230,173 @@ class _MinePageState extends ConsumerState<MinePage> {
         ? settings.longPressSpeed
         : 2.0;
 
+    final isDark = theme.brightness == Brightness.dark;
+    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final isWindowsCinema = ref.watch(windowsSeriesProvider);
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('设置'),
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 48),
-        children: [
-          // 亮暗外观三段切换卡
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: colors.cardBorder, width: 0.75),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+      body: NetflixCenteredBody(
+        maxWidth: YspTokens.layoutSettingsMaxWidth,
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(wide ? 28 : 20, 12, wide ? 28 : 20, 48),
+          children: [
+            // 桌面宽屏展示 Netflix 影院品牌概览横幅，移动端保持首屏紧凑
+            if (wide) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+                decoration: BoxDecoration(
+                  color: colors.cardSurface,
+                  borderRadius: BorderRadius.circular(colors.radiusCard),
+                  border: Border.all(color: colors.cardBorder, width: 0.75),
+                  gradient: isDark
+                      ? LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            colors.accentRed.withValues(alpha: 0.14),
+                            colors.cardSurface,
+                            colors.cardSurface,
+                          ],
+                        )
+                      : null,
+                ),
+                child: Row(
                   children: [
-                    const Icon(Icons.contrast_rounded, size: 18),
-                    const SizedBox(width: 8),
-                    Text(
-                      '外观主题',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? AppTheme.netflixRed
+                            : theme.colorScheme.primary,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: const Text(
+                        'KINOX',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1.8,
+                        ),
                       ),
                     ),
-                    const Spacer(),
-                    Text(
-                      AppTheme.themeModeLabel(settings.themeMode),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.subtleText,
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '影曜 · 个人影院设置',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '当前版本 $_versionLabel · 黑曜影院深色主题',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.subtleText,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: colors.mutedSurface,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Row(
-                    children: [
-                      _SegmentOptionPill(
-                        label: '跟随系统',
-                        icon: Icons.brightness_auto_rounded,
-                        selected: settings.themeMode == ThemeMode.system,
-                        onTap: () => _update(
-                          (s) => s.copyWith(themeMode: ThemeMode.system),
-                        ),
-                      ),
-                      _SegmentOptionPill(
-                        label: '浅色',
-                        icon: Icons.light_mode_rounded,
-                        selected: settings.themeMode == ThemeMode.light,
-                        onTap: () => _update(
-                          (s) => s.copyWith(themeMode: ThemeMode.light),
-                        ),
-                      ),
-                      _SegmentOptionPill(
-                        label: '深色',
-                        icon: Icons.dark_mode_rounded,
-                        selected: settings.themeMode == ThemeMode.dark,
-                        onTap: () => _update(
-                          (s) => s.copyWith(themeMode: ThemeMode.dark),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+              ),
+              const SizedBox(height: 22),
+            ],
+
+            // 亮暗外观三段切换卡（Windows 桌面端锁定 Netflix 纯暗黑影院，不显示浅色切换）
+            if (!isWindowsCinema) ...[
+              if (wide) ...[
+                const NetflixSectionTitle(title: '外观与显示'),
+                const SizedBox(height: 10),
               ],
-            ),
-          ),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? AppTheme.netflixSurface
+                      : theme.colorScheme.surfaceContainerLowest,
+                  borderRadius: BorderRadius.circular(isDark ? 8 : 20),
+                  border: Border.all(color: colors.cardBorder, width: 0.75),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.contrast_rounded, size: 18),
+                        const SizedBox(width: 8),
+                        Text(
+                          '外观主题',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          AppTheme.themeModeLabel(settings.themeMode),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.subtleText,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: colors.mutedSurface,
+                        borderRadius: BorderRadius.circular(isDark ? 8 : 14),
+                      ),
+                      child: Row(
+                        children: [
+                          _SegmentOptionPill(
+                            label: '跟随系统',
+                            icon: Icons.brightness_auto_rounded,
+                            selected: settings.themeMode == ThemeMode.system,
+                            onTap: () => _update(
+                              (s) => s.copyWith(themeMode: ThemeMode.system),
+                            ),
+                          ),
+                          _SegmentOptionPill(
+                            label: '浅色',
+                            icon: Icons.light_mode_rounded,
+                            selected: settings.themeMode == ThemeMode.light,
+                            onTap: () => _update(
+                              (s) => s.copyWith(themeMode: ThemeMode.light),
+                            ),
+                          ),
+                          _SegmentOptionPill(
+                            label: '深色',
+                            icon: Icons.dark_mode_rounded,
+                            selected: settings.themeMode == ThemeMode.dark,
+                            onTap: () => _update(
+                              (s) => s.copyWith(themeMode: ThemeMode.dark),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 22),
+            ],
 
-          const SizedBox(height: 20),
-
-          // 播放与手势体验分组（文案精炼、绝无孤字折行与文字截断）
-          const _SectionLabel(label: '播放体验'),
-          const SizedBox(height: 8),
+            // 播放与手势体验分组（文案精炼、绝无孤字折行与文字截断）
+            const NetflixSectionTitle(title: '播放体验'),
+            const SizedBox(height: 10),
           _GroupedCard(
             children: [
               SwitchListTile.adaptive(
@@ -457,11 +543,11 @@ class _MinePageState extends ConsumerState<MinePage> {
             ],
           ),
 
-          const SizedBox(height: 20),
+          const SizedBox(height: 22),
 
           // 工具与数据分组
-          const _SectionLabel(label: '工具与数据'),
-          const SizedBox(height: 8),
+          const NetflixSectionTitle(title: '工具与数据'),
+          const SizedBox(height: 10),
           _GroupedCard(
             children: [
               ListTile(
@@ -562,7 +648,7 @@ class _MinePageState extends ConsumerState<MinePage> {
           // 极简关于信息
           Center(
             child: Text(
-              '猿视频 YuanSP $_versionLabel · 本地与局域网多媒体播放器',
+              '影曜 KINOX $_versionLabel · 本地与局域网多媒体播放器',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.subtleText,
                 fontSize: 11.5,
@@ -570,6 +656,7 @@ class _MinePageState extends ConsumerState<MinePage> {
             ),
           ),
         ],
+        ),
       ),
     );
   }
@@ -594,6 +681,11 @@ class _SegmentOptionPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = context.appColors;
+    final isDark = theme.brightness == Brightness.dark;
+    final selectedBg = isDark
+        ? Colors.white
+        : theme.colorScheme.surfaceContainerLowest;
+    final selectedFg = isDark ? Colors.black : theme.colorScheme.onSurface;
 
     return Expanded(
       child: GestureDetector(
@@ -602,11 +694,9 @@ class _SegmentOptionPill extends StatelessWidget {
           duration: const Duration(milliseconds: 180),
           padding: EdgeInsets.symmetric(vertical: verticalPadding),
           decoration: BoxDecoration(
-            color: selected
-                ? theme.colorScheme.surfaceContainerLowest
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-            boxShadow: selected
+            color: selected ? selectedBg : Colors.transparent,
+            borderRadius: BorderRadius.circular(isDark ? 6 : 10),
+            boxShadow: selected && !isDark
                 ? [
                     BoxShadow(
                       color: theme.colorScheme.shadow,
@@ -623,9 +713,7 @@ class _SegmentOptionPill extends StatelessWidget {
                 Icon(
                   icon,
                   size: 16,
-                  color: selected
-                      ? theme.colorScheme.onSurface
-                      : colors.subtleText,
+                  color: selected ? selectedFg : colors.subtleText,
                 ),
                 const SizedBox(width: 5),
               ],
@@ -634,35 +722,11 @@ class _SegmentOptionPill extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected
-                      ? theme.colorScheme.onSurface
-                      : colors.subtleText,
+                  color: selected ? selectedFg : colors.subtleText,
                 ),
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SectionLabel extends StatelessWidget {
-  const _SectionLabel({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.appColors;
-    return Padding(
-      padding: const EdgeInsets.only(left: 4),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 12.5,
-          fontWeight: FontWeight.w700,
-          color: colors.subtleText,
         ),
       ),
     );
@@ -676,13 +740,12 @@ class _GroupedCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final colors = context.appColors;
 
     return Material(
-      color: theme.colorScheme.surfaceContainerLowest,
+      color: colors.cardSurface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(colors.radiusCard),
         side: BorderSide(color: colors.cardBorder, width: 0.75),
       ),
       clipBehavior: Clip.antiAlias,

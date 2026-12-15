@@ -11,6 +11,7 @@ import '../../../core/navigation/app_routes.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../shared/widgets/responsive_breakpoints.dart';
 import '../../../shared/widgets/section_renderer.dart';
+import '../../../shared/widgets/series_design_system.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../../shared/widgets/windows_series_navigation.dart';
 import '../../player/application/windows_series.dart';
@@ -399,6 +400,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     _syncAvailableSources(visibleSources);
 
     final desktop = ref.watch(windowsSeriesProvider);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final page = Scaffold(
       appBar: AppBar(
         titleSpacing: 8,
@@ -420,12 +422,17 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         ),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 10),
+            padding: const EdgeInsets.only(right: 14),
             child: FilledButton(
               onPressed: () => _executeSearch(_keywordController.text),
               style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                minimumSize: const Size(56, 38),
+                backgroundColor: isDark ? AppTheme.netflixRed : null,
+                foregroundColor: isDark ? Colors.white : null,
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                minimumSize: const Size(64, 38),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(isDark ? 6 : 12),
+                ),
               ),
               child: const Text('搜索'),
             ),
@@ -486,9 +493,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       MediaQuery.sizeOf(context).width,
     );
 
+    final isDark = theme.brightness == Brightness.dark;
     return Container(
       padding: EdgeInsets.fromLTRB(padding, 8, padding, 10),
       decoration: BoxDecoration(
+        color: isDark ? AppTheme.netflixSurface : null,
         border: Border(bottom: BorderSide(color: colors.cardBorder)),
       ),
       child: Row(
@@ -685,7 +694,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     final padding = ResponsiveBreakpoints.pagePaddingForWidth(
       MediaQuery.sizeOf(context).width,
     );
-    final colors = context.appColors;
 
     return historyAsync.when(
       loading: () => const AppLoadingView(compact: true, message: '读取搜索历史...'),
@@ -701,55 +709,48 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           );
         }
 
-        return ListView(
-          padding: EdgeInsets.fromLTRB(padding, 16, padding, 24),
-          children: [
-            Row(
-              children: [
-                const Text(
-                  '搜索历史',
-                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  '长按单条可移除',
-                  style: TextStyle(fontSize: 12, color: colors.subtleText),
-                ),
-                const Spacer(),
-                TextButton.icon(
+        return NetflixCenteredBody(
+          maxWidth: 1120,
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(padding, 20, padding, 28),
+            children: [
+              NetflixSectionTitle(
+                title: '搜索历史',
+                subtitle: '点击快速检索 · 长按单条或点右侧关闭可移除',
+                trailing: TextButton.icon(
                   onPressed: () async {
                     await ref.read(appDatabaseProvider).clearSearchHistories();
                   },
                   icon: const Icon(Icons.delete_sweep_outlined, size: 17),
                   label: const Text('清空全部'),
                 ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final row in histories)
-                  GestureDetector(
-                    onLongPress: () => ref
-                        .read(appDatabaseProvider)
-                        .deleteSearchKeyword(row.keyword),
-                    child: InputChip(
-                      label: Text(row.keyword),
-                      avatar: const Icon(Icons.history_rounded, size: 16),
-                      onPressed: () {
-                        _keywordController.text = row.keyword;
-                        _executeSearch(row.keyword);
-                      },
-                      onDeleted: () => ref
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  for (final row in histories)
+                    GestureDetector(
+                      onLongPress: () => ref
                           .read(appDatabaseProvider)
                           .deleteSearchKeyword(row.keyword),
+                      child: InputChip(
+                        label: Text(row.keyword),
+                        avatar: const Icon(Icons.history_rounded, size: 16),
+                        onPressed: () {
+                          _keywordController.text = row.keyword;
+                          _executeSearch(row.keyword);
+                        },
+                        onDeleted: () => ref
+                            .read(appDatabaseProvider)
+                            .deleteSearchKeyword(row.keyword),
+                      ),
                     ),
-                  ),
-              ],
-            ),
-          ],
+                ],
+              ),
+            ],
+          ),
         );
       },
     );
@@ -1061,19 +1062,25 @@ class _ModeCapsule extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = context.appColors;
+    final isDark = theme.brightness == Brightness.dark;
+    final radius = isDark ? 6.0 : 999.0;
 
     return Material(
-      color: selected ? theme.colorScheme.primary : colors.mutedSurface,
-      borderRadius: BorderRadius.circular(999),
+      color: selected
+          ? (isDark ? Colors.white : theme.colorScheme.primary)
+          : colors.mutedSurface,
+      borderRadius: BorderRadius.circular(radius),
       child: InkWell(
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(radius),
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: BorderRadius.circular(radius),
             border: Border.all(
-              color: selected ? theme.colorScheme.primary : colors.cardBorder,
+              color: selected
+                  ? (isDark ? Colors.white : theme.colorScheme.primary)
+                  : colors.cardBorder,
             ),
           ),
           child: Row(
@@ -1083,7 +1090,7 @@ class _ModeCapsule extends StatelessWidget {
                 icon,
                 size: 16,
                 color: selected
-                    ? theme.colorScheme.onPrimary
+                    ? (isDark ? Colors.black : theme.colorScheme.onPrimary)
                     : colors.subtleText,
               ),
               const SizedBox(width: 6),
@@ -1093,7 +1100,7 @@ class _ModeCapsule extends StatelessWidget {
                   fontSize: 12.5,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   color: selected
-                      ? theme.colorScheme.onPrimary
+                      ? (isDark ? Colors.black : theme.colorScheme.onPrimary)
                       : theme.colorScheme.onSurface,
                 ),
               ),

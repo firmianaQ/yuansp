@@ -1,8 +1,156 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/app_theme.dart';
+
+/// 判断当前是否为桌面端或宽屏视口，用于切换桌面居中弹窗/限宽布局与移动端底部抽屉。
+bool isDesktopViewport(BuildContext context) {
+  final platform = Theme.of(context).platform;
+  final isDesktopOs = !kIsWeb &&
+      (platform == TargetPlatform.windows ||
+          platform == TargetPlatform.macOS ||
+          platform == TargetPlatform.linux);
+  return isDesktopOs || MediaQuery.sizeOf(context).width >= 760;
+}
+
+/// 跨端自适应弹窗：桌面端使用居中的 Netflix 黑曜影院对话框，移动端使用底部弹出面板。
+Future<T?> showAdaptiveSheetOrDialog<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  double maxWidth = 540,
+  double maxHeightFactor = 0.84,
+  bool transparentMobileSheet = false,
+}) {
+  if (isDesktopViewport(context)) {
+    final theme = Theme.of(context);
+    final colors = context.appColors;
+    final screenH = MediaQuery.sizeOf(context).height;
+    return showDialog<T>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.72),
+      builder: (ctx) => Dialog(
+        backgroundColor: colors.cardSurface,
+        surfaceTintColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 28),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(colors.radiusDialog),
+          side: BorderSide(
+            color: theme.brightness == Brightness.dark
+                ? YspTokens.darkBorderGlass
+                : colors.cardBorder,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: maxWidth,
+            maxHeight: (screenH * maxHeightFactor).clamp(320.0, 760.0),
+          ),
+          child: builder(ctx),
+        ),
+      ),
+    );
+  }
+  return showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: transparentMobileSheet ? Colors.transparent : null,
+    builder: builder,
+  );
+}
+
+/// Netflix 暗黑影院风格的桌面限宽居中容器（移动端自然全宽）。
+class NetflixCenteredBody extends StatelessWidget {
+  const NetflixCenteredBody({
+    super.key,
+    required this.child,
+    this.maxWidth = YspTokens.layoutHubMaxWidth,
+  });
+
+  final Widget child;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// 统一的 Netflix 风格章节标题（左侧奈飞红竖条 + 粗体标题 + 可选操作区）。
+class NetflixSectionTitle extends StatelessWidget {
+  const NetflixSectionTitle({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.trailing,
+  });
+
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = context.appColors;
+    final isDark = theme.brightness == Brightness.dark;
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Container(
+          width: 3.5,
+          height: 16,
+          decoration: BoxDecoration(
+            color: isDark ? AppTheme.netflixRed : theme.colorScheme.primary,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.2,
+                  color: isDark ? Colors.white : theme.colorScheme.onSurface,
+                ),
+              ),
+              if (subtitle != null && subtitle!.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  subtitle!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: colors.subtleText,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        ?trailing,
+      ],
+    );
+  }
+}
 
 /// Hawkins-inspired unified surface card token for desktop cinema panels.
 class AppSurfaceCard extends StatelessWidget {
@@ -10,27 +158,24 @@ class AppSurfaceCard extends StatelessWidget {
     super.key,
     required this.child,
     this.padding,
-    this.borderRadius = 20,
+    this.borderRadius,
     this.color,
   });
 
   final Widget child;
   final EdgeInsetsGeometry? padding;
-  final double borderRadius;
+  final double? borderRadius;
   final Color? color;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final appColors = context.appColors;
+    final resolvedRadius = borderRadius ?? appColors.radiusCard;
     return Container(
       padding: padding,
       decoration: BoxDecoration(
-        color:
-            color ??
-            theme.cardTheme.color ??
-            theme.colorScheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(borderRadius),
+        color: color ?? appColors.cardSurface,
+        borderRadius: BorderRadius.circular(resolvedRadius),
         border: Border.all(color: appColors.cardBorder, width: 0.9),
       ),
       child: child,

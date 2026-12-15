@@ -84,7 +84,7 @@ class DesktopWindowService {
   /// 无原生窗口交互的空实现（供测试环境与非桌面平台降级使用）。
   DesktopWindowService.noop() : _enableNative = false;
 
-  static const String defaultTitle = '猿视频 · YuanSP';
+  static const String defaultTitle = 'KINOX · 影曜';
   static const double _defaultWidth = 1180;
   static const double _defaultHeight = 760;
   static const Size defaultSize = Size(_defaultWidth, _defaultHeight);

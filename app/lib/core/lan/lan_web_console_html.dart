@@ -1,12 +1,15 @@
+import '../../app/theme/design_tokens.g.dart';
+
 /// 局域网 Web 控制台（零外部 CDN 依赖、适配 iOS Safari PWA / 手机 / 平板 / 电视 / 电脑浏览器）。
+/// 样式令牌全部源自 design/tokens.json（经由 YspTokens 注入），与桌面端和官网保持单一真相来源。
 const String lanWebConsoleManifestJson = '''
 {
-  "name": "猿视频 · 局域网控制台",
-  "short_name": "猿视频",
+  "name": "影曜 KINOX · 局域网影院",
+  "short_name": "KINOX",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0d0f14",
-  "theme_color": "#0d0f14",
+  "background_color": "${YspTokens.hexDarkCanvas}",
+  "theme_color": "${YspTokens.hexDarkCanvas}",
   "icons": [
     {
       "src": "/icon.svg",
@@ -17,46 +20,34 @@ const String lanWebConsoleManifestJson = '''
 }
 ''';
 
+/// 方案 1 几何矢量标：黑曜底 + 红色折带 K（负空间自然构成播放三角 ▶）。
 const String lanWebConsoleIconSvg = '''
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#ff5a5f"/>
-      <stop offset="100%" stop-color="#ff8a3d"/>
-    </linearGradient>
-  </defs>
-  <rect width="192" height="192" rx="44" fill="#13161f"/>
-  <rect x="20" y="20" width="152" height="152" rx="34" fill="url(#g)"/>
-  <polygon points="78,62 78,130 134,96" fill="#ffffff"/>
+  <rect width="192" height="192" rx="34" fill="${YspTokens.hexDarkCanvas}"/>
+  <polygon points="52,38 78,38 78,154 52,154" fill="${YspTokens.hexBrandAccent}"/>
+  <polygon points="78,38 118,68 104,88 78,68" fill="#A0060F"/>
+  <polygon points="78,154 118,124 104,104 78,124" fill="#A0060F"/>
+  <polygon points="122,38 150,38 108,96 86,80" fill="${YspTokens.hexBrandAccent}"/>
+  <polygon points="108,96 150,154 122,154 86,112" fill="${YspTokens.hexBrandAccent}"/>
 </svg>
 ''';
 
-const String lanWebConsoleHtml = r'''<!DOCTYPE html>
+const String lanWebConsoleHtml = '''<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="猿视频" />
-  <meta name="theme-color" content="#0d0f14" />
+  <meta name="apple-mobile-web-app-title" content="KINOX" />
+  <meta name="theme-color" content="${YspTokens.hexDarkCanvas}" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="apple-touch-icon" href="/icon.svg" />
-  <title>猿视频 · 局域网控制台</title>
+  <title>KINOX · 影曜局域网影院</title>
   <style>
-    :root {
-      --bg: #0d0f14;
-      --surface: #151923;
-      --surface-2: #1d2331;
-      --border: rgba(255, 255, 255, 0.08);
-      --text: #f3f5f8;
-      --muted: #98a2b3;
-      --accent: #ff5a5f;
-      --accent-soft: rgba(255, 90, 95, 0.16);
-      --ok: #22c55e;
-      --radius: 14px;
-    }
+${YspTokens.lanCssRootVars}'''
+    r'''
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
       margin: 0; padding: 0;
@@ -69,53 +60,61 @@ const String lanWebConsoleHtml = r'''<!DOCTYPE html>
 
     .topbar {
       position: sticky; top: 0; z-index: 30;
-      background: rgba(13, 15, 20, 0.92);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
+      background: var(--scrim-glass);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
       border-bottom: 1px solid var(--border);
-      padding: calc(env(safe-area-inset-top, 0px) + 10px) 14px 10px;
+      padding: calc(env(safe-area-inset-top, 0px) + 12px) 18px 12px;
     }
     .topbar-row {
-      max-width: 1240px; margin: 0 auto;
-      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      max-width: 1280px; margin: 0 auto;
+      display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
     }
     .brand {
-      display: flex; align-items: center; gap: 8px;
-      font-weight: 800; font-size: 16px; letter-spacing: 0.2px;
+      display: flex; align-items: center; gap: 10px;
+      font-weight: 900; font-size: 20px; letter-spacing: 1.6px;
+      color: var(--accent);
       cursor: pointer; flex-shrink: 0;
+      user-select: none;
     }
-    .brand-dot {
-      width: 26px; height: 26px; border-radius: 8px;
-      background: linear-gradient(135deg, #ff5a5f, #ff8a3d);
-      display: grid; place-items: center; font-size: 13px; color: #fff;
+    .brand-sub {
+      font-size: 12px; font-weight: 600; letter-spacing: 0.4px;
+      color: var(--muted); border-left: 1px solid var(--border);
+      padding-left: 10px;
     }
     .search-box {
-      flex: 1; min-width: 170px;
+      flex: 1; min-width: 190px;
       display: flex; align-items: center; gap: 6px;
-      background: var(--surface); border: 1px solid var(--border);
-      border-radius: 999px; padding: 4px 6px 4px 14px;
+      background: var(--surface-input); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 3px 4px 3px 12px;
+      transition: border-color 0.15s ease;
     }
+    .search-box:focus-within { border-color: var(--text-pure); }
     .search-box input {
       flex: 1; min-width: 0; background: transparent; border: none; outline: none;
-      font-size: 14px; padding: 5px 0;
+      font-size: 14px; padding: 6px 0; color: var(--text-pure);
     }
+    .search-box input::placeholder { color: var(--muted); }
     .search-box button {
-      background: var(--accent); border: none; color: #fff;
-      border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 700;
-      cursor: pointer; flex-shrink: 0;
+      background: var(--accent); border: none; color: var(--text-pure);
+      border-radius: var(--radius-xs); padding: 7px 16px; font-size: 13px; font-weight: 700;
+      cursor: pointer; flex-shrink: 0; transition: background 0.15s ease;
     }
-    .top-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .search-box button:hover { background: var(--accent-hover); }
+    .top-actions { display: flex; gap: 8px; flex-shrink: 0; }
     .pill-btn {
-      background: var(--surface); border: 1px solid var(--border);
-      border-radius: 999px; padding: 7px 12px; font-size: 13px; font-weight: 600;
-      cursor: pointer; white-space: nowrap;
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 7px 13px; font-size: 13px; font-weight: 600;
+      cursor: pointer; white-space: nowrap; color: var(--text);
+      transition: background 0.15s ease, border-color 0.15s ease;
     }
+    .pill-btn:hover { background: var(--surface-hover); border-color: var(--border-hover); }
     .pill-btn.active {
-      background: var(--accent-soft); border-color: rgba(255, 90, 95, 0.5); color: #ff8e91;
+      background: var(--text-pure); border-color: var(--text-pure); color: var(--text-on-light); font-weight: 700;
     }
 
     .subbar {
-      max-width: 1240px; margin: 10px auto 0;
+      max-width: 1280px; margin: 10px auto 0;
       display: flex; flex-direction: column; gap: 8px;
     }
     .chips {
@@ -126,43 +125,51 @@ const String lanWebConsoleHtml = r'''<!DOCTYPE html>
     .chip {
       flex-shrink: 0;
       background: var(--surface); border: 1px solid var(--border);
-      border-radius: 999px; padding: 6px 13px; font-size: 13px; font-weight: 600;
+      border-radius: var(--radius); padding: 6px 13px; font-size: 13px; font-weight: 600;
       color: var(--muted); cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
     }
+    .chip:hover { color: var(--text-pure); border-color: var(--border-hover); }
     .chip.active {
-      background: var(--text); color: #0d0f14; border-color: transparent;
+      background: var(--text-pure); color: var(--text-on-light); border-color: var(--text-pure); font-weight: 700;
     }
     .chip.tab-chip.active {
-      background: var(--accent); color: #fff;
+      background: var(--accent); color: var(--text-pure); border-color: var(--accent);
     }
 
     .container {
-      max-width: 1240px; margin: 0 auto;
-      padding: 14px 14px calc(env(safe-area-inset-bottom, 0px) + 32px);
+      max-width: 1280px; margin: 0 auto;
+      padding: 18px 18px calc(env(safe-area-inset-bottom, 0px) + 36px);
     }
     .section-title {
-      font-size: 15px; font-weight: 800; margin: 16px 0 10px;
+      font-size: 16px; font-weight: 800; margin: 18px 0 12px;
       display: flex; align-items: center; justify-content: space-between;
+      padding-left: 11px; border-left: 3.5px solid var(--accent);
+      letter-spacing: -0.2px;
     }
     .section-title small { color: var(--muted); font-weight: 500; font-size: 12px; }
 
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(142px, 1fr));
-      gap: 12px;
+      grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
+      gap: 14px;
     }
     @media (min-width: 720px) {
-      .grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; }
+      .grid { grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 16px; }
     }
     .card {
       background: var(--surface); border: 1px solid var(--border);
       border-radius: var(--radius); overflow: hidden; cursor: pointer;
-      transition: transform 0.15s ease, border-color 0.15s ease;
+      transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
       display: flex; flex-direction: column;
     }
-    .card:hover { transform: translateY(-2px); border-color: rgba(255,255,255,0.2); }
+    .card:hover {
+      transform: scale(1.03);
+      border-color: var(--border-hover);
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.6);
+    }
     .poster-wrap {
-      position: relative; width: 100%; aspect-ratio: 3 / 4;
+      position: relative; width: 100%; aspect-ratio: 2 / 3;
       background: var(--surface-2); overflow: hidden;
     }
     .poster-wrap img {
@@ -174,18 +181,18 @@ const String lanWebConsoleHtml = r'''<!DOCTYPE html>
     }
     .badge {
       position: absolute; top: 8px; left: 8px;
-      background: rgba(0,0,0,0.72); color: #fff;
-      font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px;
+      background: var(--accent); color: var(--text-pure);
+      font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: var(--radius-xs);
       max-width: calc(100% - 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     .score {
       position: absolute; bottom: 8px; right: 8px;
-      background: rgba(0,0,0,0.76); color: #fbbf24;
-      font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 6px;
+      background: var(--scrim-badge); color: var(--warn);
+      font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: var(--radius-xs);
     }
-    .card-body { padding: 9px 10px 10px; }
+    .card-body { padding: 10px 10px 11px; }
     .card-title {
-      font-size: 13.5px; font-weight: 700; line-height: 1.35;
+      font-size: 13.5px; font-weight: 700; line-height: 1.35; color: var(--text-pure);
       display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
       overflow: hidden;
     }
@@ -196,117 +203,126 @@ const String lanWebConsoleHtml = r'''<!DOCTYPE html>
 
     .status-box {
       background: var(--surface); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 28px 16px;
+      border-radius: var(--radius-md); padding: 32px 18px;
       text-align: center; color: var(--muted); font-size: 14px;
-      margin: 18px 0;
+      margin: 20px 0;
     }
     .load-more {
-      display: block; margin: 18px auto 6px;
+      display: block; margin: 22px auto 8px;
       background: var(--surface-2); border: 1px solid var(--border);
-      border-radius: 999px; padding: 10px 26px; font-size: 14px; font-weight: 700;
-      cursor: pointer;
+      border-radius: var(--radius); padding: 10px 28px; font-size: 14px; font-weight: 700;
+      cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease;
     }
+    .load-more:hover { background: var(--surface-hover); border-color: var(--border-hover); }
 
-    /* 详情与播放抽屉 */
+    /* 详情与播放区域 */
     .player-view { display: none; }
     .player-view.open { display: block; }
     .player-header {
-      display: flex; align-items: center; gap: 10px; margin-bottom: 12px;
+      display: flex; align-items: center; gap: 12px; margin-bottom: 14px;
     }
     .back-btn {
-      background: var(--surface); border: 1px solid var(--border);
-      border-radius: 10px; padding: 7px 12px; font-size: 13px; font-weight: 700;
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 7px 14px; font-size: 13px; font-weight: 700;
       cursor: pointer; flex-shrink: 0;
     }
+    .back-btn:hover { background: var(--surface-hover); }
     .player-title {
       flex: 1; min-width: 0;
-      font-size: 16px; font-weight: 800;
+      font-size: 18px; font-weight: 800; color: var(--text-pure);
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .player-layout {
-      display: grid; grid-template-columns: 1fr; gap: 16px;
+      display: grid; grid-template-columns: 1fr; gap: 18px;
     }
     @media (min-width: 960px) {
-      .player-layout { grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr); align-items: start; }
+      .player-layout { grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr); align-items: start; }
     }
     .video-shell {
-      background: #000; border-radius: var(--radius); overflow: hidden;
+      background: #000; border-radius: var(--radius-md); overflow: hidden;
       border: 1px solid var(--border); position: relative;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
     }
     video {
-      width: 100%; max-height: 72vh; background: #000; display: block;
+      width: 100%; max-height: 74vh; background: #000; display: block;
     }
     .video-controls-bar {
       display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-      padding: 10px 12px; background: var(--surface);
+      padding: 10px 14px; background: var(--surface);
       border-top: 1px solid var(--border);
     }
     .ctrl-btn {
       background: var(--surface-2); border: 1px solid var(--border);
-      border-radius: 10px; padding: 7px 11px; font-size: 12.5px; font-weight: 700;
-      cursor: pointer;
+      border-radius: var(--radius); padding: 7px 13px; font-size: 12.5px; font-weight: 700;
+      cursor: pointer; transition: background 0.15s ease;
     }
-    .ctrl-btn.primary { background: var(--accent); border-color: transparent; color: #fff; }
-    .ctrl-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .ctrl-btn:hover:not(:disabled) { background: var(--surface-hover); }
+    .ctrl-btn.primary { background: var(--accent); border-color: transparent; color: var(--text-pure); }
+    .ctrl-btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
+    .ctrl-btn:disabled { opacity: 0.4; cursor: not-allowed; }
     .ctrl-select {
       background: var(--surface-2); border: 1px solid var(--border);
-      border-radius: 10px; padding: 6px 10px; font-size: 12.5px; font-weight: 600;
+      border-radius: var(--radius); padding: 6px 10px; font-size: 12.5px; font-weight: 600;
     }
     .stream-tip {
-      font-size: 12px; color: var(--muted); padding: 8px 12px 10px;
-      background: var(--surface); border-top: 1px solid var(--border);
+      font-size: 12px; color: var(--muted); padding: 9px 14px 11px;
+      background: var(--bg); border-top: 1px solid var(--border);
       display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
     }
     .ext-links { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
     .ext-link {
-      font-size: 11.5px; font-weight: 700; padding: 4px 9px;
-      border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border);
+      font-size: 11.5px; font-weight: 700; padding: 4px 10px;
+      border-radius: var(--radius-xs); background: var(--surface-2); border: 1px solid var(--border);
       cursor: pointer;
     }
+    .ext-link:hover { border-color: var(--border-hover); color: var(--text-pure); }
 
     .panel {
       background: var(--surface); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 14px;
+      border-radius: var(--radius-md); padding: 16px;
     }
     .meta-row {
-      display: flex; gap: 12px; margin-bottom: 12px;
+      display: flex; gap: 14px; margin-bottom: 14px;
     }
     .meta-cover {
-      width: 72px; height: 96px; border-radius: 10px; object-fit: cover;
+      width: 74px; height: 104px; border-radius: var(--radius); object-fit: cover;
       background: var(--surface-2); flex-shrink: 0;
     }
     .meta-info { flex: 1; min-width: 0; }
     .meta-tags { color: var(--muted); font-size: 12px; margin-top: 4px; }
     .meta-summary {
-      margin-top: 6px; font-size: 12.5px; color: var(--muted); line-height: 1.45;
+      margin-top: 6px; font-size: 12.5px; color: var(--muted); line-height: 1.5;
       display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
     }
 
     .ep-toolbar {
       display: flex; align-items: center; justify-content: space-between;
-      gap: 8px; margin: 10px 0 8px; flex-wrap: wrap;
+      gap: 8px; margin: 12px 0 10px; flex-wrap: wrap;
     }
     .ep-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
       gap: 8px; max-height: 46vh; overflow-y: auto; padding-right: 2px;
     }
     .ep-btn {
       background: var(--surface-2); border: 1px solid var(--border);
-      border-radius: 10px; padding: 8px 6px; font-size: 12.5px; font-weight: 600;
-      cursor: pointer; text-align: center;
+      border-radius: var(--radius); padding: 8px 6px; font-size: 12.5px; font-weight: 600;
+      cursor: pointer; text-align: center; color: var(--text);
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      transition: background 0.12s ease, border-color 0.12s ease;
     }
+    .ep-btn:hover { border-color: var(--border-hover); }
     .ep-btn.active {
-      background: var(--accent); border-color: transparent; color: #fff;
+      background: var(--accent); border-color: var(--accent); color: var(--text-pure); font-weight: 700;
     }
     .toast {
       position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
       transform: translateX(-50%);
-      background: rgba(20, 24, 34, 0.96); color: #fff;
-      border: 1px solid rgba(255,255,255,0.16);
-      padding: 10px 16px; border-radius: 999px; font-size: 13px; font-weight: 600;
+      background: var(--surface); color: var(--text-pure);
+      border: 1px solid var(--border-glass);
+      padding: 10px 18px; border-radius: var(--radius); font-size: 13px; font-weight: 600;
       z-index: 90; display: none; max-width: 90vw; text-align: center;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
     }
     .toast.show { display: block; }
   </style>
@@ -315,8 +331,8 @@ const String lanWebConsoleHtml = r'''<!DOCTYPE html>
   <header class="topbar">
     <div class="topbar-row">
       <div class="brand" id="brandBtn">
-        <div class="brand-dot">▶</div>
-        <span>猿视频</span>
+        <span>KINOX</span>
+        <span class="brand-sub">影曜局域网影院</span>
       </div>
       <form class="search-box" id="searchForm">
         <input id="searchInput" type="search" placeholder="搜索剧名 / 关键词（默认全源聚合）..." autocomplete="off" />
@@ -336,7 +352,7 @@ const String lanWebConsoleHtml = r'''<!DOCTYPE html>
   <main class="container">
     <section id="browseView">
       <div id="contentArea">
-        <div class="status-box">正在连接电脑端 YuanSP...</div>
+        <div class="status-box">正在连接电脑端 KINOX...</div>
       </div>
       <button class="load-more" id="loadMoreBtn" type="button" style="display:none;">加载更多</button>
     </section>

@@ -13,6 +13,7 @@ import '../../../core/navigation/app_routes.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../shared/widgets/media_cache_badge.dart';
 import '../../../shared/widgets/media_cover_image.dart';
+import '../../../shared/widgets/series_design_system.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../player/application/windows_series.dart';
 
@@ -48,8 +49,12 @@ class LibraryPage extends ConsumerWidget {
           return Scaffold(
             appBar: AppBar(
               title: const Text('历史与收藏'),
-              bottom: const TabBar(
-                tabs: [
+              bottom: TabBar(
+                isScrollable: isDesktopViewport(context),
+                tabAlignment: isDesktopViewport(context)
+                    ? TabAlignment.start
+                    : TabAlignment.fill,
+                tabs: const [
                   Tab(text: '观看历史'),
                   Tab(text: '我的收藏'),
                 ],
@@ -117,40 +122,35 @@ class LibraryPage extends ConsumerWidget {
           );
         }
 
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth;
-            final columns = width >= 900 ? 2 : 1;
-            final padding = width >= 600 ? 24.0 : 16.0;
-            final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+        return NetflixCenteredBody(
+          maxWidth: 1200,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              final columns = width >= 1080 ? 3 : (width >= 680 ? 2 : 1);
+              final padding = width >= 600 ? 24.0 : 16.0;
+              final textScale = MediaQuery.textScalerOf(context).scale(1.0);
 
-            return CustomScrollView(
-              slivers: [
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(padding, 10, padding, 6),
-                    child: Row(
-                      children: [
-                        Text(
-                          '共 ${histories.length} 条记录 · 左滑或点删除可移除',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: context.appColors.subtleText,
-                          ),
-                        ),
-                      ],
+              return CustomScrollView(
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(padding, 16, padding, 10),
+                      child: NetflixSectionTitle(
+                        title: '继续观看',
+                        subtitle: '共 ${histories.length} 条记录 · 点击从上次进度无缝续播',
+                      ),
                     ),
                   ),
-                ),
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(padding, 6, padding, 28),
-                  sliver: SliverGrid(
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: columns,
-                      crossAxisSpacing: 14,
-                      mainAxisSpacing: 12,
-                      mainAxisExtent: 112.0 * textScale.clamp(1.0, 1.35),
-                    ),
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(padding, 4, padding, 28),
+                    sliver: SliverGrid(
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: columns,
+                        crossAxisSpacing: 14,
+                        mainAxisSpacing: 14,
+                        mainAxisExtent: 118.0 * textScale.clamp(1.0, 1.35),
+                      ),
                     delegate: SliverChildBuilderDelegate(
                       (context, index) {
                         final record = histories[index];
@@ -214,6 +214,7 @@ class LibraryPage extends ConsumerWidget {
               ],
             );
           },
+          ),
         );
       },
     );
@@ -241,36 +242,35 @@ class LibraryPage extends ConsumerWidget {
           );
         }
 
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth;
-            final columns = width >= 900 ? 2 : 1;
-            final padding = width >= 600 ? 24.0 : 16.0;
-            final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+        return NetflixCenteredBody(
+          maxWidth: 1200,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              final columns = width >= 1080 ? 3 : (width >= 680 ? 2 : 1);
+              final padding = width >= 600 ? 24.0 : 16.0;
+              final textScale = MediaQuery.textScalerOf(context).scale(1.0);
 
-            return CustomScrollView(
-              slivers: [
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(padding, 10, padding, 6),
-                    child: Text(
-                      '共收藏 ${favorites.length} 部剧集 · 点击直接续播上次观看集数',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: context.appColors.subtleText,
+              return CustomScrollView(
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(padding, 16, padding, 10),
+                      child: NetflixSectionTitle(
+                        title: '我的片单',
+                        subtitle: '共收藏 ${favorites.length} 部剧集 · 点击直接续播上次观看集数',
                       ),
                     ),
                   ),
-                ),
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(padding, 6, padding, 28),
-                  sliver: SliverGrid(
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: columns,
-                      crossAxisSpacing: 14,
-                      mainAxisSpacing: 12,
-                      mainAxisExtent: 112.0 * textScale.clamp(1.0, 1.35),
-                    ),
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(padding, 4, padding, 28),
+                    sliver: SliverGrid(
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: columns,
+                        crossAxisSpacing: 14,
+                        mainAxisSpacing: 14,
+                        mainAxisExtent: 118.0 * textScale.clamp(1.0, 1.35),
+                      ),
                     delegate: SliverChildBuilderDelegate(
                       (context, index) {
                         final fav = favorites[index];
@@ -328,6 +328,7 @@ class LibraryPage extends ConsumerWidget {
               ],
             );
           },
+          ),
         );
       },
     );
@@ -521,7 +522,9 @@ class _FavoriteItemCard extends StatelessWidget {
                 width: 72,
                 height: double.infinity,
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(
+                    theme.brightness == Brightness.dark ? 6 : 10,
+                  ),
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -726,7 +729,9 @@ class _HistoryItemCard extends StatelessWidget {
                 width: 72,
                 height: double.infinity,
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(
+                    theme.brightness == Brightness.dark ? 6 : 10,
+                  ),
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -839,11 +844,14 @@ class _HistoryItemCard extends StatelessWidget {
                     ),
                     const Spacer(),
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(2),
                       child: LinearProgressIndicator(
                         value: hasDuration ? ratio : 0.0,
-                        minHeight: 4,
+                        minHeight: 3.5,
                         backgroundColor: colors.mutedSurface,
+                        color: theme.brightness == Brightness.dark
+                            ? AppTheme.netflixRed
+                            : theme.colorScheme.primary,
                       ),
                     ),
                     const SizedBox(height: 5),

@@ -7,6 +7,7 @@ import 'package:ysp_protocol/ysp_protocol.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/navigation/app_routes.dart';
 import '../../../core/providers/app_providers.dart';
+import '../../../shared/widgets/series_design_system.dart';
 import '../widgets/add_network_source_sheet.dart';
 import '../widgets/download_source_scanner_sheet.dart';
 import '../widgets/repo_subscription_sheet.dart';
@@ -17,10 +18,10 @@ class SourcesHubPage extends ConsumerWidget {
   const SourcesHubPage({super.key});
 
   Future<void> _openScanner(BuildContext context) async {
-    await showModalBottomSheet<String?>(
+    await showAdaptiveSheetOrDialog<String?>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      maxWidth: 560,
+      transparentMobileSheet: true,
       builder: (_) => const DownloadSourceScannerSheet(),
     );
   }
@@ -72,35 +73,47 @@ class SourcesHubPage extends ConsumerWidget {
   }) async {
     final theme = Theme.of(context);
     final colors = context.appColors;
+    final desktop = isDesktopViewport(context);
 
-    await showModalBottomSheet<void>(
+    await showAdaptiveSheetOrDialog<void>(
       context: context,
+      maxWidth: 440,
       builder: (ctx) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: colors.cardBorder,
-                  borderRadius: BorderRadius.circular(2),
+              if (!desktop) ...[
+                Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: colors.cardBorder,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 14),
+                const SizedBox(height: 14),
+              ],
               Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisAlignment:
+                    desktop ? MainAxisAlignment.start : MainAxisAlignment.center,
                 children: [
                   Icon(icon, size: 19),
                   const SizedBox(width: 8),
-                  Text(
-                    title,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
+                  if (desktop)
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                    ),
                 ],
               ),
               const SizedBox(height: 4),
@@ -150,29 +163,49 @@ class SourcesHubPage extends ConsumerWidget {
     final isHidden = entry.record.isHidden;
     final theme = Theme.of(context);
     final colors = context.appColors;
+    final desktop = isDesktopViewport(context);
 
-    await showModalBottomSheet<void>(
+    await showAdaptiveSheetOrDialog<void>(
       context: context,
+      maxWidth: 420,
       builder: (ctx) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment:
+                desktop ? CrossAxisAlignment.stretch : CrossAxisAlignment.center,
             children: [
-              Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: colors.cardBorder,
-                  borderRadius: BorderRadius.circular(2),
+              if (!desktop) ...[
+                Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: colors.cardBorder,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                entry.manifest.name,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
+                const SizedBox(height: 14),
+              ],
+              Row(
+                mainAxisAlignment:
+                    desktop ? MainAxisAlignment.start : MainAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Text(
+                      entry.manifest.name,
+                      textAlign: desktop ? TextAlign.left : TextAlign.center,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  if (desktop)
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                    ),
+                ],
               ),
               if (entry.manifest.description.trim().isNotEmpty) ...[
                 const SizedBox(height: 4),
@@ -300,10 +333,12 @@ class SourcesHubPage extends ConsumerWidget {
     final colors = context.appColors;
     final showHidden =
         ref.watch(appSettingsProvider).value?.showHiddenSources ?? false;
+    final activeSourceId = ref.watch(activeSourceIdProvider);
     final allSources = ref.watch(allInstalledSourcesProvider).value ?? const [];
     final visible = allSources
         .where((e) => showHidden || !e.record.isHidden)
         .toList(growable: false);
+    final wide = MediaQuery.sizeOf(context).width >= 760;
 
     return Scaffold(
       appBar: AppBar(
@@ -342,137 +377,142 @@ class SourcesHubPage extends ConsumerWidget {
           ),
         ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
-        children: [
-          // 已添加的视频源列表（存在时展示）
-          if (visible.isNotEmpty) ...[
-            const _HubSectionHeader(title: '已添加'),
-            const SizedBox(height: 8),
-            for (var i = 0; i < visible.length; i++) ...[
-              _InstalledSourceCard(
-                entry: visible[i],
-                onTap: () {
-                  ref
-                      .read(activeSourceIdProvider.notifier)
-                      .select(visible[i].manifest.id);
-                  if (context.canPop()) {
-                    context.pop();
-                  } else {
-                    context.go(AppRoutePaths.home);
-                  }
-                },
-                onLongPress: () =>
-                    _showSourceActions(context, ref, visible[i]),
-                onMoreTap: () => _showSourceActions(context, ref, visible[i]),
-                onSearchTap: (visible[i].manifest.capabilities.isEmpty ||
-                        visible[i]
-                            .manifest
-                            .capabilities
-                            .contains(SourceCapability.search))
-                    ? () {
-                        context.push(
-                          AppRoutePaths.search,
-                          extra: SearchRouteArgs(
-                            initialSourceId: visible[i].manifest.id,
+      body: NetflixCenteredBody(
+        maxWidth: YspTokens.layoutHubMaxWidth,
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(wide ? 28 : 20, 14, wide ? 28 : 20, 44),
+          children: [
+            // 已添加的视频源列表（存在时展示）
+            if (visible.isNotEmpty) ...[
+              NetflixSectionTitle(
+                title: '已添加片源',
+                subtitle: '共 ${visible.length} 个片源 · 点击切换到首页浏览',
+              ),
+              const SizedBox(height: 12),
+              LayoutBuilder(
+                builder: (ctx, box) {
+                  final cols = box.maxWidth >= 720 ? 2 : 1;
+                  final itemWidth = cols == 2
+                      ? (box.maxWidth - 12) / 2
+                      : box.maxWidth;
+                  return Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      for (final entry in visible)
+                        SizedBox(
+                          width: itemWidth,
+                          child: _InstalledSourceCard(
+                            entry: entry,
+                            isActive: activeSourceId == entry.manifest.id,
+                            onTap: () {
+                              ref
+                                  .read(activeSourceIdProvider.notifier)
+                                  .select(entry.manifest.id);
+                              if (context.canPop()) {
+                                context.pop();
+                              } else {
+                                context.go(AppRoutePaths.home);
+                              }
+                            },
+                            onLongPress: () =>
+                                _showSourceActions(context, ref, entry),
+                            onMoreTap: () =>
+                                _showSourceActions(context, ref, entry),
+                            onSearchTap: (entry.manifest.capabilities.isEmpty ||
+                                    entry.manifest.capabilities
+                                        .contains(SourceCapability.search))
+                                ? () {
+                                    context.push(
+                                      AppRoutePaths.search,
+                                      extra: SearchRouteArgs(
+                                        initialSourceId: entry.manifest.id,
+                                      ),
+                                    );
+                                  }
+                                : null,
                           ),
-                        );
-                      }
-                    : null,
+                        ),
+                    ],
+                  );
+                },
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 26),
             ],
+
+            // 正规合法合规网络存储与媒体库协议列表
+            const NetflixSectionTitle(
+              title: '网络存储与媒体库',
+              subtitle: '连接个人 NAS、家庭影院服务器或标准 M3U 播放列表',
+            ),
             const SizedBox(height: 12),
-          ],
-
-          // 正规合法合规网络存储与媒体库协议列表
-          const _HubSectionHeader(title: '网络存储与媒体库'),
-          const SizedBox(height: 8),
-          _ProtocolGroupCard(
-            items: [
-              for (final proto in NetworkSourceProtocol.values)
-                _ProtocolEntryItem(
-                  icon: proto.icon,
-                  title: proto.title,
-                  subtitle: proto.subtitle,
-                  onTap: () async {
-                    final addedId = await showAddNetworkSourceSheet(
-                      context,
-                      proto,
-                    );
-                    if (addedId != null && context.mounted) {
-                      if (context.canPop()) {
-                        context.pop();
+            _ProtocolGridOrList(
+              items: [
+                for (final proto in NetworkSourceProtocol.values)
+                  _ProtocolEntryItem(
+                    icon: proto.icon,
+                    title: proto.title,
+                    subtitle: proto.subtitle,
+                    onTap: () async {
+                      final addedId = await showAddNetworkSourceSheet(
+                        context,
+                        proto,
+                      );
+                      if (addedId != null && context.mounted) {
+                        if (context.canPop()) {
+                          context.pop();
+                        }
                       }
-                    }
-                  },
+                    },
+                  ),
+              ],
+            ),
+
+            const SizedBox(height: 26),
+
+            // 高级扩展放置在最底部，克制低调
+            const NetflixSectionTitle(
+              title: '高级扩展',
+              subtitle: '远程源仓库订阅与本地自定义规则文件',
+            ),
+            const SizedBox(height: 12),
+            _ProtocolGridOrList(
+              items: [
+                _ProtocolEntryItem(
+                  icon: Icons.cloud_sync_rounded,
+                  title: '订阅源仓库',
+                  subtitle: '拉取远程索引并一键更新（支持私有仓库）',
+                  onTap: () => showRepoSubscriptionSheet(context),
                 ),
-            ],
-          ),
-
-          const SizedBox(height: 22),
-
-          // 高级扩展放置在最底部，克制低调
-          const _HubSectionHeader(title: '高级扩展'),
-          const SizedBox(height: 8),
-          _ProtocolGroupCard(
-            items: [
-              _ProtocolEntryItem(
-                icon: Icons.cloud_sync_rounded,
-                title: '订阅源仓库',
-                subtitle: '拉取远程索引并一键更新（支持私有仓库）',
-                onTap: () => showRepoSubscriptionSheet(context),
-              ),
-              _ProtocolEntryItem(
-                icon: Icons.javascript_rounded,
-                title: 'JS 脚本',
-                subtitle: '本地自定义脚本解析扩展',
-                onTap: () => _openAdvancedExtensionSheet(
-                  context,
-                  ref,
-                  title: 'JS 脚本',
-                  subtitle: '通过本地标准 JS 脚本扩展媒体解析能力',
+                _ProtocolEntryItem(
                   icon: Icons.javascript_rounded,
-                  extensions: const ['js'],
+                  title: 'JS 脚本',
+                  subtitle: '本地自定义脚本解析扩展',
+                  onTap: () => _openAdvancedExtensionSheet(
+                    context,
+                    ref,
+                    title: 'JS 脚本',
+                    subtitle: '通过本地标准 JS 脚本扩展媒体解析能力',
+                    icon: Icons.javascript_rounded,
+                    extensions: const ['js'],
+                  ),
                 ),
-              ),
-              _ProtocolEntryItem(
-                icon: Icons.data_object_rounded,
-                title: 'JSON 解析',
-                subtitle: '本地结构化媒体规则配置文件',
-                onTap: () => _openAdvancedExtensionSheet(
-                  context,
-                  ref,
-                  title: 'JSON 解析',
-                  subtitle: '通过标准 JSON 规则配置扩展媒体库',
+                _ProtocolEntryItem(
                   icon: Icons.data_object_rounded,
-                  extensions: const ['json'],
+                  title: 'JSON 解析',
+                  subtitle: '本地结构化媒体规则配置文件',
+                  onTap: () => _openAdvancedExtensionSheet(
+                    context,
+                    ref,
+                    title: 'JSON 解析',
+                    subtitle: '通过标准 JSON 规则配置扩展媒体库',
+                    icon: Icons.data_object_rounded,
+                    extensions: const ['json'],
+                  ),
                 ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _HubSectionHeader extends StatelessWidget {
-  const _HubSectionHeader({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.appColors;
-    return Padding(
-      padding: const EdgeInsets.only(left: 4),
-      child: Text(
-        title,
-        style: TextStyle(
-          fontSize: 12.5,
-          fontWeight: FontWeight.w700,
-          color: colors.subtleText,
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -493,8 +533,8 @@ class _ProtocolEntryItem {
   final VoidCallback onTap;
 }
 
-class _ProtocolGroupCard extends StatelessWidget {
-  const _ProtocolGroupCard({required this.items});
+class _ProtocolGridOrList extends StatelessWidget {
+  const _ProtocolGridOrList({required this.items});
 
   final List<_ProtocolEntryItem> items;
 
@@ -502,85 +542,173 @@ class _ProtocolGroupCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = context.appColors;
+    final radius = colors.radiusCard;
 
-    return Material(
-      color: theme.colorScheme.surfaceContainerLowest,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: colors.cardBorder, width: 0.75),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          for (var i = 0; i < items.length; i++) ...[
-            if (i > 0)
-              Divider(
-                height: 1,
-                indent: 62,
-                endIndent: 16,
-                color: colors.cardBorder,
-              ),
-            InkWell(
-              onTap: items[i].onTap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 13,
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: colors.mutedSurface,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(
-                        items[i].icon,
-                        size: 19,
-                        color: theme.colorScheme.onSurface,
-                      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 680) {
+          final cols = constraints.maxWidth >= 900 ? 3 : 2;
+          final tileWidth = (constraints.maxWidth - (cols - 1) * 12) / cols;
+          return Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              for (final item in items)
+                SizedBox(
+                  width: tileWidth,
+                  child: Material(
+                    color: colors.cardSurface,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(radius),
+                      side: BorderSide(color: colors.cardBorder, width: 0.75),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            items[i].title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15,
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: item.onTap,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 14,
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: colors.mutedSurface,
+                                borderRadius:
+                                    BorderRadius.circular(colors.radiusControl),
+                              ),
+                              child: Icon(
+                                item.icon,
+                                size: 19,
+                                color: theme.colorScheme.onSurface,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 1),
-                          Text(
-                            items[i].subtitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 14.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    item.subtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: colors.subtleText,
+                                      fontSize: 11.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 18,
                               color: colors.subtleText,
-                              fontSize: 12,
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 20,
-                      color: colors.subtleText,
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-          ],
-        ],
-      ),
+            ],
+          );
+        }
+
+        return Material(
+          color: colors.cardSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(radius),
+            side: BorderSide(color: colors.cardBorder, width: 0.75),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              for (var i = 0; i < items.length; i++) ...[
+                if (i > 0)
+                  Divider(
+                    height: 1,
+                    indent: 62,
+                    endIndent: 16,
+                    color: colors.cardBorder,
+                  ),
+                InkWell(
+                  onTap: items[i].onTap,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 13,
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: colors.mutedSurface,
+                            borderRadius:
+                                BorderRadius.circular(colors.radiusControl),
+                          ),
+                          child: Icon(
+                            items[i].icon,
+                            size: 19,
+                            color: theme.colorScheme.onSurface,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                items[i].title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              const SizedBox(height: 1),
+                              Text(
+                                items[i].subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: colors.subtleText,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                          color: colors.subtleText,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -588,6 +716,7 @@ class _ProtocolGroupCard extends StatelessWidget {
 class _InstalledSourceCard extends StatelessWidget {
   const _InstalledSourceCard({
     required this.entry,
+    required this.isActive,
     required this.onTap,
     required this.onLongPress,
     required this.onMoreTap,
@@ -595,6 +724,7 @@ class _InstalledSourceCard extends StatelessWidget {
   });
 
   final InstalledSourceEntry entry;
+  final bool isActive;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
   final VoidCallback onMoreTap;
@@ -604,14 +734,20 @@ class _InstalledSourceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = context.appColors;
+    final isDark = theme.brightness == Brightness.dark;
     final m = entry.manifest;
     final (icon, tagLabel) = _resolveProtocolBadge(m);
 
     return Material(
-      color: theme.colorScheme.surfaceContainerLowest,
+      color: colors.cardSurface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: colors.cardBorder, width: 0.75),
+        borderRadius: BorderRadius.circular(colors.radiusCard),
+        side: BorderSide(
+          color: isActive
+              ? (isDark ? colors.accentRed : theme.colorScheme.primary)
+              : colors.cardBorder,
+          width: isActive ? 1.2 : 0.75,
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -625,11 +761,19 @@ class _InstalledSourceCard extends StatelessWidget {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: colors.mutedSurface,
-                  borderRadius: BorderRadius.circular(12),
+                  color: isActive && isDark
+                      ? colors.accentRed.withValues(alpha: 0.16)
+                      : colors.mutedSurface,
+                  borderRadius: BorderRadius.circular(colors.radiusControl),
                 ),
                 alignment: Alignment.center,
-                child: Icon(icon, size: 22, color: theme.colorScheme.onSurface),
+                child: Icon(
+                  icon,
+                  size: 22,
+                  color: isActive && isDark
+                      ? AppTheme.netflixRed
+                      : theme.colorScheme.onSurface,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -649,6 +793,31 @@ class _InstalledSourceCard extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (isActive) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? AppTheme.netflixRed
+                                  : theme.colorScheme.primary,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              '当前',
+                              style: TextStyle(
+                                color: isDark
+                                    ? Colors.white
+                                    : theme.colorScheme.onPrimary,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
                         const SizedBox(width: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -657,7 +826,7 @@ class _InstalledSourceCard extends StatelessWidget {
                           ),
                           decoration: BoxDecoration(
                             color: colors.mutedSurface,
-                            borderRadius: BorderRadius.circular(6),
+                            borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(
                             tagLabel,

@@ -390,10 +390,16 @@ class _CreatorHeroCard extends StatelessWidget {
                       gradient: LinearGradient(
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
-                        colors: [
-                          theme.colorScheme.primary.withValues(alpha: 0.85),
-                          AppTheme.accentCobalt.withValues(alpha: 0.72),
-                        ],
+                        colors: theme.brightness == Brightness.dark
+                            ? [
+                                AppTheme.netflixRed.withValues(alpha: 0.55),
+                                const Color(0xFF1A1012),
+                                AppTheme.netflixBlack,
+                              ]
+                            : [
+                                theme.colorScheme.primary.withValues(alpha: 0.85),
+                                AppTheme.accentCobalt.withValues(alpha: 0.72),
+                              ],
                       ),
                     ),
                   ),

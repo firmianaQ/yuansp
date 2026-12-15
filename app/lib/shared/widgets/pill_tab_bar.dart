@@ -30,12 +30,14 @@ class PillCategoryTabBar extends StatelessWidget {
     if (tabs.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final colors = context.appColors;
+    final isDark = theme.brightness == Brightness.dark;
+    final radius = isDark ? 6.0 : 999.0;
 
     return SizedBox(
       height: 46,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.symmetric(horizontal: horizontalPadding, vertical: 5),
+        padding: EdgeInsets.symmetric(horizontal: horizontalPadding, vertical: 6),
         itemCount: tabs.length,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (context, index) {
@@ -44,21 +46,21 @@ class PillCategoryTabBar extends StatelessWidget {
 
           return Material(
             color: isSelected
-                ? theme.colorScheme.primary
+                ? (isDark ? Colors.white : theme.colorScheme.primary)
                 : colors.mutedSurface,
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: BorderRadius.circular(radius),
             child: InkWell(
-              borderRadius: BorderRadius.circular(999),
+              borderRadius: BorderRadius.circular(radius),
               onTap: () => onSelected(index),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
                 curve: Curves.easeOutCubic,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 6),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: BorderRadius.circular(radius),
                   border: Border.all(
                     color: isSelected
-                        ? theme.colorScheme.primary
+                        ? (isDark ? Colors.white : theme.colorScheme.primary)
                         : colors.cardBorder,
                   ),
                 ),
@@ -66,10 +68,10 @@ class PillCategoryTabBar extends StatelessWidget {
                 child: Text(
                   tab.title,
                   style: TextStyle(
-                    fontSize: 13.5,
+                    fontSize: 13,
                     fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                     color: isSelected
-                        ? theme.colorScheme.onPrimary
+                        ? (isDark ? Colors.black : theme.colorScheme.onPrimary)
                         : theme.colorScheme.onSurface,
                   ),
                 ),

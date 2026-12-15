@@ -1,3 +1,4 @@
+import './tokens.css';
 import './style.css';
 import './site.css';
 import { renderHomeView, renderDownloads } from './views/homeView.ts';
@@ -8,36 +9,26 @@ type Page = keyof typeof pages;
 const app = document.querySelector<HTMLElement>('#app')!;
 app.innerHTML = `
   <header class="topbar"><div class="topbar-inner">
-    <a class="brand" href="#home"><img src="./icons/icon-192.png" width="34" height="34" alt="">猿视频 <span>YuanSP</span></a>
+    <a class="brand" href="#home"><img src="./icons/icon-192.png" width="30" height="30" alt="" style="border-radius:6px"><strong class="brand-mark">KINOX</strong><span>影曜</span></a>
     <nav id="nav" aria-label="主导航">${Object.entries(pages).map(([id,name]) => `<a href="#${id}">${name}</a>`).join('')}</nav>
     <div class="topbar-actions">
       <a class="github" href="${repo}" target="_blank" rel="noopener" aria-label="GitHub 仓库">${icon('github')}<span>GitHub</span></a>
-      <button class="icon-btn" id="theme"></button>
       <button class="icon-btn" id="menu" aria-controls="nav" aria-expanded="false" aria-label="导航菜单">${icon('menu')}</button>
     </div>
   </div></header>
   <main class="main-container" id="view-outlet" tabindex="-1"></main>
-  <footer><div class="footer-inner"><span>猿视频 YuanSP · <a href="${repo}/blob/main/LICENSE">MIT License</a></span>
+  <footer><div class="footer-inner"><span><strong class="footer-mark">KINOX</strong> 影曜 · <a href="${repo}/blob/main/LICENSE">MIT License</a></span>
     <a href="#docs">使用指南</a><a href="${repo}/issues">问题反馈</a><a href="${repo}">GitHub ↗</a>
   </div></footer>`;
 const outlet = document.querySelector<HTMLElement>('main')!;
 const menu = document.querySelector<HTMLButtonElement>('#menu')!;
-const theme = document.querySelector<HTMLButtonElement>('#theme')!;
-const key = 'yuansp_web_theme';
-function setTheme(dark: boolean) {
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  theme.innerHTML = icon(dark ? 'sun' : 'moon');
-  theme.title = dark ? '切换浅色模式' : '切换深色模式';
-  theme.setAttribute('aria-label',theme.title);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',dark ? '#0c1718' : '#f8faf8');
+document.documentElement.dataset.theme = 'dark';
+const canvasColor = getComputedStyle(document.documentElement)
+  .getPropertyValue('--ysp-dark-canvas')
+  .trim();
+if (canvasColor) {
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', canvasColor);
 }
-let dark = matchMedia('(prefers-color-scheme: dark)').matches;
-try { dark = localStorage.getItem(key) ? localStorage.getItem(key) === 'dark' : dark; } catch { /* storage unavailable */ }
-setTheme(dark);
-theme.onclick = () => {
-  setTheme(dark = !dark);
-  try { localStorage.setItem(key, dark ? 'dark' : 'light'); } catch { /* session only */ }
-};
 function setMenu(open: boolean) {
   menu.setAttribute('aria-expanded', String(open));
   menu.innerHTML = icon(open ? 'close' : 'menu');
@@ -70,7 +61,7 @@ async function navigate() {
   const [id, doc, section] = location.hash.slice(1).split('/');
   const page: Page = Object.hasOwn(pages,id) ? id as Page : 'home';
   if (id && !Object.hasOwn(pages, id)) history.replaceState(null, '', '#home');
-  document.title = `${page === 'home' ? '开源个人视频播放器' : pages[page]} · 猿视频 YuanSP`;
+  document.title = `${page === 'home' ? '开源个人黑曜影院' : pages[page]} · KINOX 影曜`;
   document.querySelectorAll('#nav a').forEach(link => {
     if (link.getAttribute('href') === `#${page}`) link.setAttribute('aria-current','page');
     else link.removeAttribute('aria-current');
